@@ -20,7 +20,7 @@ static void header(void)
 {
     cv_fill_rect(0, 0, CV_W, HEADER_H, false);
 
-    cv_text(8, 5, "待办", 0, true);
+    cv_text(8, 3, "待办", 0, true);
 
     char buf[64];
     time_t now = time(NULL);
@@ -32,7 +32,7 @@ static void header(void)
         snprintf(buf, sizeof(buf), "--:--");
     }
     int w = cv_text_width(buf);
-    cv_text(CV_W - 8 - w, 5, buf, 0, true);
+    cv_text(CV_W - 8 - w, 3, buf, 0, true);
 
     cv_hline(0, HEADER_H, CV_W, false);
 }
@@ -144,7 +144,7 @@ void ui_render_message(const char *title, const char *l1, const char *l2, const 
 {
     cv_clear(true);
     cv_fill_rect(0, 0, CV_W, HEADER_H, false);
-    cv_text(8, 5, "Vikunja 待办", 0, true);
+    cv_text(8, 3, "Vikunja 待办", 0, true);
 
     cv_text(20, 70, title, CV_W - 40, false);
     if (l1) {

@@ -114,7 +114,7 @@ WiFi、SNTP、HTTPS（含 Let's Encrypt 证书链校验）、Vikunja 拉取全�
 
 1. 连 WiFi → 拿 IP → SNTP 校时（约 2s）
 2. 拉 `due_date` 存在的任务（约 4s），按 due date 升序显示
-3. 每 300 秒刷新；**BOOT 短按翻页、长按 >1s 立即刷新**
+3. 每 300 秒刷新；**BOOT 短按翻页、长按 ≥0.8s 立即刷新**
 4. 已完成的任务默认不显示（`CONFIG_APP_HIDE_DONE=y`）；想看全部就改成 `n` 重新编译
 
 如果改完配置要重烧：
@@ -149,8 +149,15 @@ cd <项目目录>
 
 ## 6.5 相关文档
 
+- [`roadmap.md`](roadmap.md)：**开发路线图**——T1（待办 + 消息终端）到 T2（多应用）的
+  已定决策、里程碑、改动清单与验收标准。后续开发以它为准。
 - [`ntfy-evaluation.md`](ntfy-evaluation.md)：ntfy 通知接入的方案评估、实测单次请求字节数、
   月度流量（5min Vikunja + 1min ntfy ≈ 427MB/月）、功耗换算、双板模式设计建议。
+  结论已归档：**5min 轮询 + 弹窗 + 未读徽标**。
+- [`sd-config-plan.md`](sd-config-plan.md)：从 SD 卡读 `SETTINGS.INI` 的实施方案，
+  格式已定，归入路线图 M1a。
+- [`SETTINGS.INI.example`](SETTINGS.INI.example)：配置文件示例（照抄到 SD 卡根目录改名 `SETTINGS.INI`）。
+- [`ref/`](ref/)：板卡硬件参考资料（引脚表、顶部按键方向、电源/烧录、官方链接）。
 
 ## 7. 待办 / 可加分项
 

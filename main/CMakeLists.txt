@@ -1,6 +1,7 @@
 idf_component_register(
     SRCS
         "main.c"
+        "keytest.c"
         "rlcd.c"
         "font.c"
         "font_cjk16.c"

@@ -4,13 +4,16 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/queue.h"
 #include "driver/gpio.h"
 #include "esp_log.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 #include "nvs_flash.h"
 #include "sdkconfig.h"
 
 #include "canvas.h"
+#include "keytest.h"
 #include "net.h"
 #include "rlcd.h"
 #include "ui.h"
@@ -32,7 +35,19 @@
 
 static const char *TAG = "app";
 
-#define KEY_GPIO GPIO_NUM_0      /* BOOT 键：按一下立即刷新 */
+#define KEY_GPIO           GPIO_NUM_0   /* BOOT 键：短按翻页，长按刷新 */
+#define KEY_POLL_MS        5            /* 按键轮询周期 */
+#define KEY_DEBOUNCE_MS    10           /* 电平稳定这么久才算一次按下/松开 */
+#define KEY_TAP_MIN_MS     20           /* 至少按住这么久才算短按，滤掉毛刺 */
+#define KEY_LONG_PRESS_MS  800          /* 按住超过这个时长算长按 */
+#define KEY_EVT_QUEUE_LEN  4
+
+typedef enum {
+    KEY_EVT_SHORT = 1,
+    KEY_EVT_LONG  = 2,
+} key_evt_t;
+
+static QueueHandle_t s_key_q;
 
 static vk_list_t s_list;
 static ui_state_t s_ui;
@@ -63,19 +78,63 @@ static bool key_pressed(void)
     return false;
 }
 
-/* 返回 0=没按，1=短按（翻页），2=长按（立即刷新） */
-static int key_poll(void)
+/*
+ * 独立按键任务：5 ms 采样，短按/长按都投递到队列。
+ * 好处是刷新（几秒的 HTTP）期间按下也不会丢，回来后照样翻页/刷新。
+ */
+static void key_task(void *arg)
 {
-    if (gpio_get_level(KEY_GPIO) != 0) {
-        return 0;
+    (void)arg;
+    bool    down       = false;
+    bool    long_fired = false;
+    int     low_ms     = 0;      /* 连续低电平累计 */
+    int     high_ms    = 0;      /* 连续高电平累计 */
+    int64_t down_us    = 0;
+
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(KEY_POLL_MS));
+
+        const bool    low = (gpio_get_level(KEY_GPIO) == 0);
+        const int64_t now = esp_timer_get_time();
+
+        if (low) {
+            high_ms = 0;
+            if (!down) {
+                low_ms += KEY_POLL_MS;
+                if (low_ms >= KEY_DEBOUNCE_MS) {
+                    down       = true;
+                    long_fired = false;
+                    down_us    = now - (int64_t)low_ms * 1000;
+                }
+            } else if (!long_fired &&
+                       (now - down_us) / 1000 >= KEY_LONG_PRESS_MS) {
+                long_fired = true;
+                key_evt_t evt = KEY_EVT_LONG;
+                xQueueSend(s_key_q, &evt, 0);
+                ESP_LOGI(TAG, "BOOT 长按");
+            }
+        } else {
+            low_ms = 0;
+            if (down) {
+                high_ms += KEY_POLL_MS;
+                if (high_ms >= KEY_DEBOUNCE_MS) {   /* 松开去抖 */
+                    const uint32_t held = (uint32_t)((now - down_us) / 1000);
+                    down = false;
+                    if (!long_fired && held >= KEY_TAP_MIN_MS) {
+                        key_evt_t evt = KEY_EVT_SHORT;
+                        xQueueSend(s_key_q, &evt, 0);
+                        ESP_LOGI(TAG, "BOOT 短按 %ums", (unsigned)held);
+                    }
+                }
+            }
+        }
     }
-    int ms = 0;
-    vTaskDelay(pdMS_TO_TICKS(30));
-    while (gpio_get_level(KEY_GPIO) == 0 && ms < 3000) {
-        vTaskDelay(pdMS_TO_TICKS(30));
-        ms += 30;
-    }
-    return (ms >= 1000) ? 2 : 1;
+}
+
+static void key_start(void)
+{
+    s_key_q = xQueueCreate(KEY_EVT_QUEUE_LEN, sizeof(key_evt_t));
+    xTaskCreate(key_task, "key", 3072, NULL, 5, NULL);
 }
 
 /* 有 due date 的任务；若隐藏已完成，则让服务端只返回未完成的（响应体从 62KB 降到 12KB） */
@@ -117,35 +176,67 @@ static bool refresh(void)
     return e == ESP_OK;
 }
 
+static void page_next(void)
+{
+    s_ui.page++;
+    if (s_ui.page >= ui_page_count(&s_list)) {
+        s_ui.page = 0;
+    }
+    ui_render(&s_ui);
+}
+
+/* 刷新期间攒下的按键事件：短按照常翻页，长按直接丢掉（刚刷过） */
+static void key_handle_pending(void)
+{
+    key_evt_t evt;
+    while (xQueueReceive(s_key_q, &evt, 0) == pdTRUE) {
+        if (evt == KEY_EVT_SHORT) {
+            page_next();
+        }
+    }
+}
+
 /* 等待 seconds 秒；返回 0=时间到，1=长按要求刷新，2=WiFi 重连 */
 static int wait_seconds(int seconds)
 {
-    for (int i = 0; i < seconds; i++) {
-        vTaskDelay(pdMS_TO_TICKS(1000));
+    const int64_t deadline    = esp_timer_get_time() + (int64_t)seconds * 1000000;
+    int64_t       next_minute = esp_timer_get_time() + 60 * 1000000LL;
+
+    for (;;) {
+        key_evt_t evt;
+        if (xQueueReceive(s_key_q, &evt, pdMS_TO_TICKS(200)) == pdTRUE) {
+            if (evt == KEY_EVT_LONG) {
+                ui_render_message("正在刷新 ...", "BOOT 长按触发", NULL, NULL);
+                return 1;
+            }
+            page_next();
+            continue;
+        }
 
         if (net_take_reconnect_event()) {
             return 2;
         }
 
-        int k = key_poll();
-        if (k == 2) {
-            return 1;
+        const int64_t now = esp_timer_get_time();
+        if (now >= deadline) {
+            return 0;
         }
-        if (k == 1) {
-            s_ui.page++;
-            if (s_ui.page >= ui_page_count(&s_list)) {
-                s_ui.page = 0;
+        if (now >= next_minute) {
+            next_minute += 60 * 1000000LL;
+            if (!s_ui.stale) {
+                ui_render(&s_ui);      /* 每分钟刷新表头时钟 */
             }
-            ui_render(&s_ui);
-        } else if (i % 60 == 59 && !s_ui.stale) {
-            ui_render(&s_ui);      /* 每分钟刷新表头时钟 */
         }
     }
-    return 0;
 }
 
 void app_main(void)
 {
+#if CONFIG_APP_MODE_KEYTEST
+    keytest_run();
+    return;
+#endif
+
     setenv("TZ", "CST-8", 1);
     tzset();
 
@@ -158,6 +249,7 @@ void app_main(void)
     cv_init();
     rlcd_init();
     key_init();
+    key_start();
 
     vk_list_init(&s_list);
     memset(&s_ui, 0, sizeof(s_ui));
@@ -198,6 +290,9 @@ void app_main(void)
 
     int retries = refresh() ? 0 : 1;
 
+    /* 开机连网/首次拉取期间的按键：短按翻页，长按丢弃 */
+    key_handle_pending();
+
     while (1) {
         /* 失败后快重试：15s -> 30s -> 回到正常周期 */
         int interval = CONFIG_APP_REFRESH_SECONDS;
@@ -222,5 +317,8 @@ void app_main(void)
         } else if (retries < 3) {
             retries++;
         }
+
+        /* 刷新这几秒里按下的键不要丢 */
+        key_handle_pending();
     }
 }

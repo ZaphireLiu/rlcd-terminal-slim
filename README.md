@@ -38,8 +38,11 @@ idf.py build
 idf.py -p /dev/ttyACM0 flash monitor
 ```
 
-可用 `idf.py menuconfig` → *Vikunja Todo Display* 调整服务器地址、
-filter 表达式、刷新间隔、是否隐藏已完成任务。
+服务器地址的 Kconfig 默认值是占位符 `https://vikunja.example.com`，
+首次编译必须改：`idf.py menuconfig` → *Vikunja Todo Display* → *Vikunja server base URL*，
+或直接改 `sdkconfig.defaults` 里的 `CONFIG_APP_VIKUNJA_URL`。
+
+同一个菜单里还能调 filter 表达式、刷新间隔、是否隐藏已完成任务。
 
 ## 文档
 

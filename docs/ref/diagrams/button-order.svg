@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="360" viewBox="0 0 920 360" role="img" aria-labelledby="title desc">
+  <title id="title">ESP32-S3-RLCD-4.2 顶部按键顺序</title>
+  <desc id="desc">面向屏幕时从左到右是 KEY、PWR、BOOT；从元件面看从左到右是 BOOT、PWR、KEY。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#777"/>
+    </marker>
+  </defs>
+
+  <rect width="920" height="360" fill="#ffffff"/>
+  <text x="460" y="34" text-anchor="middle" font-family="sans-serif" font-size="20" font-weight="600" fill="#111">ESP32-S3-RLCD-4.2 顶部按键顺序</text>
+  <text x="460" y="58" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#555">屏幕朝自己、按键在顶部时</text>
+
+  <!-- 正面 -->
+  <rect x="35" y="82" width="390" height="225" rx="14" fill="#eef5ff" stroke="#9bb8d8" stroke-width="1.5"/>
+  <text x="230" y="110" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="600" fill="#174a7a">面向屏幕（正面）</text>
+
+  <rect x="58" y="143" width="95" height="66" rx="10" fill="#ffffff" stroke="#333" stroke-width="2"/>
+  <text x="105" y="176" text-anchor="middle" font-family="sans-serif" font-size="18" font-weight="700" fill="#111">KEY</text>
+  <text x="105" y="196" text-anchor="middle" font-family="monospace" font-size="12" fill="#555">GPIO18</text>
+
+  <rect x="182" y="143" width="95" height="66" rx="10" fill="#ffffff" stroke="#333" stroke-width="2"/>
+  <text x="229" y="176" text-anchor="middle" font-family="sans-serif" font-size="18" font-weight="700" fill="#111">PWR</text>
+  <text x="229" y="196" text-anchor="middle" font-family="monospace" font-size="12" fill="#555">复位/电源</text>
+
+  <rect x="306" y="143" width="95" height="66" rx="10" fill="#ffffff" stroke="#333" stroke-width="2"/>
+  <text x="353" y="176" text-anchor="middle" font-family="sans-serif" font-size="18" font-weight="700" fill="#111">BOOT</text>
+  <text x="353" y="196" text-anchor="middle" font-family="monospace" font-size="12" fill="#555">GPIO0</text>
+
+  <text x="58" y="243" font-family="sans-serif" font-size="13" fill="#555">左</text>
+  <text x="395" y="243" text-anchor="end" font-family="sans-serif" font-size="13" fill="#555">右</text>
+  <line x1="75" y1="265" x2="380" y2="265" stroke="#9bb8d8" stroke-width="1.5"/>
+  <text x="230" y="288" text-anchor="middle" font-family="sans-serif" font-size="13" fill="#555">丝印在背面；正面按位置记</text>
+
+  <!-- 镜像箭头 -->
+  <line x1="435" y1="176" x2="470" y2="176" stroke="#777" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="452" y="163" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#777">镜像</text>
+
+  <!-- 背面 -->
+  <rect x="495" y="82" width="390" height="225" rx="14" fill="#f7f7f2" stroke="#c8b98f" stroke-width="1.5"/>
+  <text x="690" y="110" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="600" fill="#6b5416">元件面（背面）</text>
+
+  <rect x="518" y="143" width="95" height="66" rx="10" fill="#ffffff" stroke="#333" stroke-width="2"/>
+  <text x="565" y="176" text-anchor="middle" font-family="sans-serif" font-size="18" font-weight="700" fill="#111">BOOT</text>
+  <text x="565" y="196" text-anchor="middle" font-family="monospace" font-size="12" fill="#555">GPIO0</text>
+
+  <rect x="642" y="143" width="95" height="66" rx="10" fill="#ffffff" stroke="#333" stroke-width="2"/>
+  <text x="689" y="176" text-anchor="middle" font-family="sans-serif" font-size="18" font-weight="700" fill="#111">PWR</text>
+  <text x="689" y="196" text-anchor="middle" font-family="monospace" font-size="12" fill="#555">复位/电源</text>
+
+  <rect x="766" y="143" width="95" height="66" rx="10" fill="#ffffff" stroke="#333" stroke-width="2"/>
+  <text x="813" y="176" text-anchor="middle" font-family="sans-serif" font-size="18" font-weight="700" fill="#111">KEY</text>
+  <text x="813" y="196" text-anchor="middle" font-family="monospace" font-size="12" fill="#555">GPIO18</text>
+
+  <text x="518" y="243" font-family="sans-serif" font-size="13" fill="#555">左</text>
+  <text x="855" y="243" text-anchor="end" font-family="sans-serif" font-size="13" fill="#555">右</text>
+  <line x1="535" y1="265" x2="840" y2="265" stroke="#c8b98f" stroke-width="1.5"/>
+  <text x="690" y="288" text-anchor="middle" font-family="sans-serif" font-size="13" fill="#555">官方“板载资源”图的角度</text>
+
+  <text x="460" y="338" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#777">辅助判断：面向屏幕时，橙色 FPC 排线在右侧；从背面看它在左侧。</text>
+</svg>

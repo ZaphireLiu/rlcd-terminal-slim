@@ -72,6 +72,14 @@ void ui_render(const ui_state_t *st)
     }
     time_t now = st->time_ok ? time(NULL) : 0;
 
+    /* 今日到期的任务在日期列显示实际时间点（hh:mm），其余显示 MM-DD */
+    char today[32] = "";
+    if (now) {
+        struct tm tm_today;
+        localtime_r(&now, &tm_today);
+        snprintf(today, sizeof(today), "%02d-%02d", tm_today.tm_mon + 1, tm_today.tm_mday);
+    }
+
     for (int i = 0; i < list->count && shown < UI_ROWS; i++) {
         const vk_task_t *t = &list->items[i];
 #ifdef CONFIG_APP_HIDE_DONE
@@ -93,7 +101,11 @@ void ui_render(const ui_state_t *st)
             cv_fill_rect(COL_MARK + 4, y + 6, 5, 5, false);   /* 未开始的小方块 */
         }
 
-        cv_text(COL_DATE, y, t->due_md, 0, false);
+        const char *date_col = t->due_md;
+        if (today[0] && strcmp(t->due_md, today) == 0) {
+            date_col = t->due_hm;
+        }
+        cv_text(COL_DATE, y, date_col, 0, false);
 
         if (t->done) {
             cv_text_strike(COL_TITLE, y, t->title, CV_W - COL_TITLE - 4, false);

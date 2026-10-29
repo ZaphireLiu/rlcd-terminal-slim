@@ -8,9 +8,16 @@ sdkconfig.old
 # 本地密钥（只提交 secrets.h.example）
 main/secrets.h
 
+# SD 卡配置的本地副本（含 token，只提交 docs/SETTINGS.INI.example）
+SETTINGS.INI
+
 # 工具链 / IDE
 .vscode/
 *.swp
 
 # 渲染预览图（临时对比用，不入库）
 render/
+
+# Python 缓存
+__pycache__/
+*.pyc

@@ -11,3 +11,6 @@ main/secrets.h
 # 工具链 / IDE
 .vscode/
 *.swp
+
+# 渲染预览图（临时对比用，不入库）
+render/

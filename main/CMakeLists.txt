@@ -1,0 +1,24 @@
+idf_component_register(
+    SRCS
+        "main.c"
+        "rlcd.c"
+        "font.c"
+        "font_cjk16.c"
+        "canvas.c"
+        "vikunja.c"
+        "net.c"
+        "ui.c"
+    INCLUDE_DIRS "."
+    REQUIRES
+        driver
+        esp_lcd
+        esp_http_client
+        json
+        nvs_flash
+        esp_wifi
+        esp_netif
+        esp_timer
+        esp_event
+        mbedtls
+        lwip
+)

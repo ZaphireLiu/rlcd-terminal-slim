@@ -1,0 +1,55 @@
+menu "Vikunja Todo Display"
+
+    choice APP_MODE
+        prompt "App mode"
+        default APP_MODE_TODO
+        help
+            选择固件功能。按键测试模式不联网，只在屏幕上实时显示
+            BOOT(GPIO0)/KEY(GPIO18) 的电平、按住时长和抖动次数。
+
+        config APP_MODE_TODO
+            bool "Vikunja 待办显示"
+
+        config APP_MODE_KEYTEST
+            bool "按键测试"
+    endchoice
+
+    config APP_VIKUNJA_URL
+        string "Vikunja server base URL"
+        default "https://vikunja.example.com"
+        help
+            你的 Vikunja 地址，不带结尾斜杠。
+            默认是占位符，首次编译请在 menuconfig 里改成自己的地址，
+            或者直接改 sdkconfig.defaults。
+
+    config APP_VIKUNJA_FILTER
+        string "Vikunja task filter expression"
+        default "due_date > 1970-01-02"
+        help
+            用于筛选"有 due date 的任务"。0 不是合法日期，所以用 1970-01-02
+            表示"due_date 大于 1970"，即所有设置了 due date 的任务（含已逾期）。
+
+    config APP_REFRESH_SECONDS
+        int "Refresh interval (seconds)"
+        default 600
+        range 30 3600
+
+    config APP_NTFY_URL
+        string "ntfy base URL (compile-time fallback)"
+        default ""
+        help
+            没插 SD 卡时的兜底地址，例如 https://ntfy.sh。SD 卡里的
+            SETTINGS.INI 优先，这里留空表示不显示 ntfy 横幅。
+
+    config APP_NTFY_TOPIC
+        string "ntfy topic (compile-time fallback)"
+        default ""
+
+    config APP_DEBUG_SERIAL
+        bool "Debug: allow serial provisioning commands at boot"
+        default n
+        help
+            打开后，上电 5 秒内可从 USB 串口发送 reset / ap / sta /
+            json {...}，用于没有手机时验证配网流程。正式固件请保持 n。
+
+endmenu

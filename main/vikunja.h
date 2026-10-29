@@ -1,0 +1,46 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <time.h>
+#include "esp_err.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define VK_TITLE_LEN 96
+#define VK_MAX_TASKS 200
+
+typedef struct {
+    char     title[VK_TITLE_LEN];   /* UTF-8 */
+    char     due_md[6];             /* "10-29" */
+    char     due_hm[6];             /* "23:30"（00:00 表示只有日期） */
+    time_t   due_epoch;             /* 用于排序/比较，UTC */
+    uint8_t  priority;
+    bool     done;
+} vk_task_t;
+
+typedef struct {
+    vk_task_t *items;
+    int        count;
+    int        capacity;
+    bool       truncated;           /* 超出本地缓存上限 */
+} vk_list_t;
+
+esp_err_t vk_list_init(vk_list_t *list);
+void      vk_list_free(vk_list_t *list);
+
+/**
+ * 拉取"所有有 due date 的任务"，按 due date 升序。
+ * @param base   例如 https://vikunja.example.com（不带结尾斜杠）
+ * @param token  API token（tk_...）
+ * @param filter Vikunja filter 表达式，见 Kconfig APP_VIKUNJA_FILTER
+ */
+esp_err_t vk_fetch(vk_list_t *list, const char *base, const char *token,
+                   const char *filter, char *err, size_t err_len);
+
+#ifdef __cplusplus
+}
+#endif

@@ -1,0 +1,165 @@
+# 进度记录 · Vikunja 待办显示器
+
+> 目标：在 ESP32-S3-RLCD-4.2 上用原生 ESP-IDF 实现 Vikunja 待办显示器，
+> 按 due date 升序显示所有设置了 due date 的任务。
+> 截止：北京时间 2026-10-29 08:45
+
+最后更新：**2026-10-29 08:50（CST）**
+
+![界面预览](ui-preview.png)
+
+> 预览图由 `tools/preview_ui.py` 用同一份点阵字体和同一套布局参数在 PC 上渲染，
+> 与固件 `main/ui.c` 一一对应（数据为虚构样例，非真实任务）。
+
+## 0. 08:30 之后的三处修正
+
+| 问题 | 原因 | 处理 |
+| --- | --- | --- |
+| 已完成的还显示 | 默认 `CONFIG_APP_HIDE_DONE=n` | 默认改为 `y`（`sdkconfig.defaults` + 现有 `sdkconfig` 都改了） |
+| **英文残缺（字母下半截没了）** | `genfont.py` 里基线公式符号写反：`gy = baseline - bitmap_top + y`，导致字形整体上移 `baseline-bitmap_top` 行后被字格底边裁掉；`16px em` 的 ascender+descender 实际有 22px，字格只给了 16px，西文下伸部（g/p/y）必丢 | ① 公式改为 `gy = y - baseline + bitmap_top`；② 字格高度改为按字体度量自动计算（`asc+desc`=22，基线 17）；③ 行高 22→24、每页 10→9 行 |
+| 底栏数量不对 | 隐藏已完成时仍显示全部 49 | 底栏改成分页可见数量（当前 9 项） |
+
+**08:45 后的实测**（串口日志）：
+
+```
+I (1088) app: wifi ssid=<你的SSID>
+I (2368) net: got ip <设备局域网IP>
+I (2389) net: time ok: 1793234353
+I (6091) vikunja: page 1: 49 tasks, kept 49
+I (6091) app: refreshed: 49 tasks
+```
+
+WiFi、SNTP、HTTPS（含 Let's Encrypt 证书链校验）、Vikunja 拉取全部跑通；
+49 条有 due date 的任务中 **9 条未完成**，正好一屏。
+
+
+## 0.1 09:40 这一轮（刷新策略）
+
+按讨论落实了三点 + 周期调整：
+
+| 改动 | 做法 | 效果（实测） |
+| --- | --- | --- |
+| filter 与 HIDE_DONE 对齐 | `refresh()` 里拼 `"<filter> && done = false"` | 响应体 **62KB → 12.4KB**，拉取耗时 9.3s → 5.6s |
+| 失败快重试 | 主循环 `retries` 计数：15s → 30s → 回正常周期 | 日志实测 `15s (retries=1)` → `30s (retries=2)` → `600s (retries=3)` |
+| WiFi 重连补刷 | `IP_EVENT_STA_GOT_IP` 置标志，`net_take_reconnect_event()` 在等待循环里被消费 | 重连后立刻刷新，不用等满一个周期 |
+| 刷新周期 | Kconfig 默认 300 → **600s** | 日志 `next refresh in 600s (retries=0)` |
+
+失败路径是用「把 filter 改成非法的 `due_date > 0`，故意 400」验证的，验证完已还原。
+
+## 1. 当前状态
+
+| 环节 | 状态 |
+| --- | --- |
+| ESP-IDF v5.5.5 工具链 | ✅ 已装（`~/esp/esp-idf`，`~/.espressif` 3.9GB） |
+| 固件编译 | ✅ 通过，`build/rlcd-board.bin` 1.4MB（8MB app 分区用 17%） |
+| 烧录 + 启动 | ✅ `/dev/ttyACM0` 烧录成功，串口日志正常，PSRAM 8MB 识别成功 |
+| ST7305 初始化 | ✅ 串口打出 `rlcd: ST7305 ready, 400x300`，初始化序列与官方逐字节一致 |
+| 上屏显示效果 | ⏳ **待你肉眼确认**（远程无法看到屏幕；用的是官方同款驱动+映射） |
+| WiFi 联网 & 拉取任务 | ✅ 已用实际热点实测：拿到局域网 IP，SNTP 同步，拉到 49 条任务 |
+| Vikunja API | ✅ 已用 Linux 侧 curl 验证：49 条有 due date 的任务 |
+
+## 2. 已完成的工作
+
+### 文档与硬件准备
+- 读了官方三篇文档：产品页、ESP-IDF 开发页、相关资料页；
+- 从 `gitee.com/waveshare/ESP32-S3-RLCD-4.2` 拉到官方示例（324MB），
+  确认屏幕驱动是 **ST7305**，从中取出初始化序列、引脚和 1bpp 竖排块映射算法；
+- 实测芯片：ESP32-S3 QFN56 v0.2 / 16MB Flash / 8MB Octal PSRAM / MAC `14:c1:9f:59:c8:78`。
+
+### 固件（`main/`，约 1100 行 C）
+| 文件 | 作用 |
+| --- | --- |
+| `rlcd.c/h` | ST7305 驱动：SPI3@10MHz、DC/CS/RST 控制、85 条初始化命令、1bpp 竖排块转换、整屏刷新 |
+| `canvas.c/h` | 1bpp 行优先画布（400x300）、点/线/矩形、UTF-8 文本、中划线、超宽省略号 |
+| `font.c/h` + `font_cjk16.c/h` | 16px 单色点阵：ASCII(DejaVuSans) + GB2312(DroidSansFallback)，7500 字形 / 235KB，二分查找 |
+| `vikunja.c/h` | HTTPS 拉取（cert bundle）、cJSON 解析、ISO8601→epoch（自写 days_from_civil）、排序、分页 |
+| `net.c/h` | WiFi STA（断线重连）、SNTP（aliyun/npool/pool） |
+| `ui.c/h` | 布局：表头（日期+星期）、10 行任务、底栏（总数/页码/更新时间/IP） |
+| `main.c` | 启动流程、刷新循环、BOOT 键翻页/长按刷新 |
+
+### 工具（`tools/`）
+- `genfont.py`：从 TTF 生成 1bpp 字体（`font_cjk16.h` + `.c`），支持多字体回退；
+- `preview_ui.py` / `preview.py`：PC 端渲染预览，烧板前先肉眼看版式；
+- `build.sh`：一键 build/flash/monitor；
+- `sample_tasks.json`：预览用虚构样例。
+
+## 3. 关键设计
+
+1. **不用 LVGL**：屏幕是 1bpp 单色，LVGL 要改 `LV_COLOR_DEPTH=1` 再做中文字库转换，
+   两套工具链成本高于自写 300 行画布；自写还能完全控制"方块/✓/! 标记 + 中划线"这些细节。
+2. **中文字体编译进 flash**：235KB 位图放 flash（`const`），运行时只做二分查找，
+   不占 RAM；PSRAM 只用来放画布（15KB）和任务数组（约 28KB）。
+3. **筛选交给服务端**：`filter=due_date > 1970-01-02` + `sort_by=due_date&order_by=asc`，
+   单页 50 条 62KB；客户端再按 epoch 重排兜底。
+4. **"所有有 due date 的任务"**（需求原文）：已完成的也在列表里，用 `✓` + 中划线标出；
+   想只看未完成 → `idf.py menuconfig` → *Vikunja Todo Display* → *Hide completed tasks*。
+5. **密钥隔离**：WiFi 与 token 在 `main/secrets.h`（`.gitignore` 已忽略），
+   仓库里只有 `secrets.h.example`。
+
+## 4. 验证过的东西（不靠猜）
+
+| 检查项 | 方法 | 结果 |
+| --- | --- | --- |
+| ST7305 初始化序列 | 用脚本逐条比对官方 `display_bsp.cpp` 与本项目 `rlcd.c` | 85 条命令 + 参数完全一致 |
+| 像素映射 | C 程序对全部 120000 个 (x,y) 同时跑官方公式和本项目公式 | 0 处不一致 |
+| ISO8601 解析 | 单独编译 `parse_iso8601` 与 Python `datetime.fromisoformat` 对比 4 组样例 | 秒级完全一致 |
+| 字体渲染 | `tools/preview.py` 把生成的位图还原成 PNG，并逐字形打 ASCII 点阵核对 | 中英文完整（含 g/p/y 下伸部），无错位 |
+| Vikunja 接口 | curl 打 `/api/v1/tasks`，验证 filter/排序/token | 200，49 条 |
+| TLS 根证书 | 检查服务器证书链（YE1 ← Root YE ← ISRG Root X2 ← X1），并在 IDF `cacrt_all.pem` 中检索 | 含 ISRG Root X2，理论可通过校验 |
+| 固件启动 | 串口抓日志 | PSRAM 8MB OK、ST7305 ready、无 assert/重启 |
+
+## 5. 现在怎么用 / 已知问题
+
+已经用你的 WiFi 烧好并在跑，开机自动：
+
+1. 连 WiFi → 拿 IP → SNTP 校时（约 2s）
+2. 拉 `due_date` 存在的任务（约 4s），按 due date 升序显示
+3. 每 300 秒刷新；**BOOT 短按翻页、长按 >1s 立即刷新**
+4. 已完成的任务默认不显示（`CONFIG_APP_HIDE_DONE=y`）；想看全部就改成 `n` 重新编译
+
+如果改完配置要重烧：
+
+```bash
+cd <项目目录>
+./tools/build.sh all      # 需要支持 TTY 的终端
+# 或者分两步：
+./tools/build.sh build && ./tools/build.sh flash
+```
+
+## 6. 踩坑记录（环境相关）
+
+1. **github.com 直连不可达**（`curl` 8s 超时、`git ls-remote` 挂死）。
+   - gitee 镜像 `gitee.com/EspressifSystems/esp-idf` 可用（v5.5.5 tag 在）；
+   - 但镜像里 `.gitmodules` 是相对路径，解析成 gitee 上不存在的仓库，
+     必须 `url."https://ghproxy.net/https://github.com/".insteadOf` 双重重写（github + gitee 前缀）；
+   - jihulab 镜像已失效（401）；
+   - `dl.espressif.com` 不可达，工具链走 `IDF_GITHUB_ASSETS=dl.espressif.cn/github_assets`。
+2. **cmake/ninja 系统未装、sudo 要密码** → `uv tool install cmake` / `ninja` 装到 `~/.local/bin`。
+3. **子模块被中断会留空目录**（unity/spiffs/protobuf-c），`git submodule status` 仍显示正常，
+   但 CMake 报 `Include directory ... is not a directory`，需删目录重新 `submodule update`。
+4. **`CONFIG_XXX` 为 n 时宏是未定义而不是 0**，`#if CONFIG_XXX` 编译不过，要用 `#ifdef`。
+5. **Vikunja 细节**：无 due date 的任务是 `0001-01-01T00:00:00Z`；
+   `filter=due_date > 0` 会 400（0 非法日期），要用 `1970-01-02`；
+   `MAX_ITEMS_PER_PAGE=50`，所以按 page 循环拉取。
+6. **`/api/v1/user` 返回 401** 但 `/api/v1/tasks` 200：只读 token 没有 user 接口权限，正常。
+7. **点阵字体基线公式写反**（本项目最坑的一个 bug）：`gy = baseline - bitmap_top + y`
+   会让字形整体上移后被字格下边裁掉，表现就是"中文还行、英文下半截没了"。
+   正确写法 `gy = y - baseline + bitmap_top`。另外字格高度不能直接等于 em：
+   16px em 的 `ascender+descender` 是 22px，必须按字体度量算，否则 g/p/y 的下伸部必丢。
+
+## 6.5 相关文档
+
+- [`ntfy-evaluation.md`](ntfy-evaluation.md)：ntfy 通知接入的方案评估、实测单次请求字节数、
+  月度流量（5min Vikunja + 1min ntfy ≈ 427MB/月）、功耗换算、双板模式设计建议。
+
+## 7. 待办 / 可加分项
+
+- [ ] 拿到 WiFi 后烧录验证联网 + 上屏真实数据
+- [ ] （可选）把 WiFi/token 改成 SoftAP 配网页写 NVS，免重新编译
+- [ ] （可选）BOOT 短按翻页已实现，可再加"长按强制刷新"的屏幕提示
+- [ ] （可选）按优先级/项目名加侧边色块（单色屏只能用图形/符号区分）
+
+## 8. 安全说明
+
+- 本目录中**没有** WiFi 密码，也没有 API token；`main/secrets.h` 被 `.gitignore` 排除。
+- 本轮使用的 Vikunja token 是临时只读 token，可随时在服务端吊销。

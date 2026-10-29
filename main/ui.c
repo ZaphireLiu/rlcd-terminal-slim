@@ -1,0 +1,160 @@
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+#include "sdkconfig.h"
+#include "canvas.h"
+#include "rlcd.h"
+#include "ui.h"
+
+#define HEADER_H   26
+#define ROW_Y0     30
+#define ROW_H      24
+#define COL_MARK   6
+#define COL_DATE   24
+#define COL_TITLE  80
+#define FOOTER_Y   (CV_H - 22)
+
+static const char *WD[] = { "日", "一", "二", "三", "四", "五", "六" };
+
+static void header(void)
+{
+    cv_fill_rect(0, 0, CV_W, HEADER_H, false);
+
+    cv_text(8, 5, "待办", 0, true);
+
+    char buf[64];
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    if (now > 1700000000) {
+        snprintf(buf, sizeof(buf), "%02d-%02d 周%s", tm.tm_mon + 1, tm.tm_mday, WD[tm.tm_wday]);
+    } else {
+        snprintf(buf, sizeof(buf), "--:--");
+    }
+    int w = cv_text_width(buf);
+    cv_text(CV_W - 8 - w, 5, buf, 0, true);
+
+    cv_hline(0, HEADER_H, CV_W, false);
+}
+
+int ui_page_count(const vk_list_t *list)
+{
+    int n = 0;
+    for (int i = 0; i < list->count; i++) {
+#ifdef CONFIG_APP_HIDE_DONE
+        if (list->items[i].done) {
+            continue;
+        }
+#endif
+        n++;
+    }
+    int pages = (n + UI_ROWS - 1) / UI_ROWS;
+    return pages > 0 ? pages : 1;
+}
+
+void ui_render(const ui_state_t *st)
+{
+    cv_clear(true);
+    header();
+
+    const vk_list_t *list = st->list;
+    int shown = 0;
+    int skip = st->page * UI_ROWS;
+    int idx = 0;
+    int visible_total = 0;
+    for (int i = 0; i < list->count; i++) {
+#ifdef CONFIG_APP_HIDE_DONE
+        if (list->items[i].done) {
+            continue;
+        }
+#endif
+        visible_total++;
+    }
+    time_t now = st->time_ok ? time(NULL) : 0;
+
+    for (int i = 0; i < list->count && shown < UI_ROWS; i++) {
+        const vk_task_t *t = &list->items[i];
+#ifdef CONFIG_APP_HIDE_DONE
+        if (t->done) {
+            continue;
+        }
+#endif
+        if (idx++ < skip) {
+            continue;
+        }
+        const int y = ROW_Y0 + shown * ROW_H;
+        const bool overdue = (!t->done && now && t->due_epoch < now);
+
+        if (t->done) {
+            cv_text(COL_MARK, y, "✓", 0, false);
+        } else if (overdue) {
+            cv_text(COL_MARK, y, "!", 0, false);
+        } else {
+            cv_fill_rect(COL_MARK + 4, y + 6, 5, 5, false);   /* 未开始的小方块 */
+        }
+
+        cv_text(COL_DATE, y, t->due_md, 0, false);
+
+        if (t->done) {
+            cv_text_strike(COL_TITLE, y, t->title, CV_W - COL_TITLE - 4, false);
+        } else {
+            cv_text(COL_TITLE, y, t->title, CV_W - COL_TITLE - 4, false);
+        }
+
+        /* 行分隔虚线 */
+        if (shown < UI_ROWS - 1) {
+            for (int x = 0; x < CV_W; x += 4) {
+                cv_pixel(x, y + ROW_H - 2, false);
+            }
+        }
+        shown++;
+    }
+
+    if (!shown) {
+        cv_text(CV_W / 2 - 48, CV_H / 2 - 8, "暂无待办", 0, false);
+    }
+
+    /* 底部状态 */
+    cv_hline(0, FOOTER_Y - 6, CV_W, false);
+    char buf[96];
+    if (st->stale && st->status) {
+        snprintf(buf, sizeof(buf), "%s", st->status);
+        cv_text(6, FOOTER_Y, buf, 0, false);
+    } else {
+        struct tm tm;
+        localtime_r(&st->updated_at, &tm);
+        const int pages = ui_page_count(list);
+        if (pages > 1) {
+            snprintf(buf, sizeof(buf), "共 %d 项  %d/%d 页  更新 %02d:%02d", visible_total,
+                     st->page + 1, pages, tm.tm_hour, tm.tm_min);
+        } else {
+            snprintf(buf, sizeof(buf), "共 %d 项  更新 %02d:%02d", visible_total,
+                     tm.tm_hour, tm.tm_min);
+        }
+        cv_text(6, FOOTER_Y, buf, 0, false);
+        const char *ip = st->ip ? st->ip : "";
+        int w = cv_text_width(ip);
+        cv_text(CV_W - 6 - w, FOOTER_Y, ip, 0, false);
+    }
+
+    rlcd_blit(cv_buffer());
+}
+
+void ui_render_message(const char *title, const char *l1, const char *l2, const char *l3)
+{
+    cv_clear(true);
+    cv_fill_rect(0, 0, CV_W, HEADER_H, false);
+    cv_text(8, 5, "Vikunja 待办", 0, true);
+
+    cv_text(20, 70, title, CV_W - 40, false);
+    if (l1) {
+        cv_text(20, 110, l1, CV_W - 40, false);
+    }
+    if (l2) {
+        cv_text(20, 140, l2, CV_W - 40, false);
+    }
+    if (l3) {
+        cv_text(20, 170, l3, CV_W - 40, false);
+    }
+    rlcd_blit(cv_buffer());
+}

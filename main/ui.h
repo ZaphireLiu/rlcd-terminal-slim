@@ -1,0 +1,34 @@
+#pragma once
+
+#include <stdbool.h>
+#include <time.h>
+#include "vikunja.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct {
+    const vk_list_t *list;
+    bool             time_ok;
+    const char      *ip;
+    const char      *status;      /* 底部状态行，失败时显示错误 */
+    time_t           updated_at;
+    bool             stale;       /* 本次刷新失败，画面是旧数据 */
+    int              page;        /* 当前页，从 0 开始 */
+} ui_state_t;
+
+/** 每页可显示的任务行数 */
+#define UI_ROWS 9
+
+/** 计算页数（考虑是否隐藏已完成） */
+int ui_page_count(const vk_list_t *list);
+
+void ui_render(const ui_state_t *st);
+
+/** 启动/提示页：一行大标题 + 若干说明行 */
+void ui_render_message(const char *title, const char *l1, const char *l2, const char *l3);
+
+#ifdef __cplusplus
+}
+#endif

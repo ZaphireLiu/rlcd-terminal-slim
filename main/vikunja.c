@@ -164,19 +164,32 @@ static void copy_utf8(char *dst, size_t dst_len, const char *src)
     dst[n] = '\0';
 }
 
-static int parse_page(vk_list_t *list, const char *json, int page_count)
+static int parse_page(vk_list_t *list, const char *json, int *total_pages)
 {
     cJSON *root = cJSON_Parse(json);
     if (!root) {
         return -1;
     }
-    if (!cJSON_IsArray(root)) {
+
+    /*
+     * v2 返回分页信封 {"items":[...],"total":N,"total_pages":M}；
+     * 兼容 v1 的裸数组形式。
+     */
+    cJSON *items = root;
+    if (cJSON_IsObject(root)) {
+        const cJSON *tp = cJSON_GetObjectItemCaseSensitive(root, "total_pages");
+        if (total_pages) {
+            *total_pages = cJSON_IsNumber(tp) ? tp->valueint : 0;
+        }
+        items = cJSON_GetObjectItemCaseSensitive(root, "items");
+    }
+    if (!cJSON_IsArray(items) && !cJSON_IsNull(items) && items != NULL) {
         cJSON_Delete(root);
         return -1;
     }
     int parsed = 0;
     const cJSON *it = NULL;
-    cJSON_ArrayForEach(it, root)
+    cJSON_ArrayForEach(it, items)
     {
         parsed++;
         if (list->count >= list->capacity) {
@@ -223,11 +236,12 @@ esp_err_t vk_fetch(vk_list_t *list, const char *base, const char *token,
     url_encode(filter, filter_enc, sizeof(filter_enc));
     list->count     = 0;
     list->truncated = false;
+    int total_pages = 0;
 
     for (int page = 1; page <= VK_MAX_PAGES; page++) {
         char url[512];
         snprintf(url, sizeof(url),
-                 "%s/api/v1/tasks?per_page=%d&page=%d&sort_by=due_date&order_by=asc&filter=%s",
+                 "%s/api/v2/tasks?per_page=%d&page=%d&sort_by=due_date&order_by=asc&filter=%s",
                  base, VK_PAGE_SIZE, page, filter_enc);
 
         body_t body = { 0 };
@@ -264,7 +278,7 @@ esp_err_t vk_fetch(vk_list_t *list, const char *base, const char *token,
             return (e != ESP_OK) ? e : ESP_ERR_INVALID_RESPONSE;
         }
 
-        int parsed = parse_page(list, body.buf ? body.buf : "[]", page);
+        int parsed = parse_page(list, body.buf ? body.buf : "[]", &total_pages);
         free(body.buf);
         if (parsed < 0) {
             snprintf(err, err_len, "JSON 解析失败 (page %d)", page);
@@ -272,7 +286,8 @@ esp_err_t vk_fetch(vk_list_t *list, const char *base, const char *token,
         }
         ESP_LOGI(TAG, "page %d: %d tasks, kept %d", page, parsed, list->count);
 
-        if (parsed < VK_PAGE_SIZE) {
+        /* v2 有 total_pages 就按它翻页；v1 裸数组回退到"不满一页即结束" */
+        if (total_pages > 0 ? page >= total_pages : parsed < VK_PAGE_SIZE) {
             break;
         }
     }

@@ -21,3 +21,6 @@ render/
 # Python 缓存
 __pycache__/
 *.pyc
+
+# Python 虚拟环境（README 里的字体生成流程）
+.venv/

@@ -194,29 +194,39 @@ esp_err_t config_store_reset(void)
     return err;
 }
 
-bool config_store_provisioning(void)
+uint8_t config_store_provisioning_reason(void)
 {
     nvs_handle_t h;
     if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) {
-        return false;
+        return CFG_PROV_NONE;
     }
     uint8_t v = 0;
     const esp_err_t err = nvs_get_u8(h, KEY_PROV, &v);
     nvs_close(h);
-    return err == ESP_OK && v != 0;
+    return err == ESP_OK ? v : CFG_PROV_NONE;
 }
 
-esp_err_t config_store_set_provisioning(bool on)
+esp_err_t config_store_set_provisioning_reason(uint8_t reason)
 {
     nvs_handle_t h;
     esp_err_t err = nvs_open(NVS_NS, NVS_READWRITE, &h);
     if (err != ESP_OK) {
         return err;
     }
-    err = nvs_set_u8(h, KEY_PROV, on ? 1 : 0);
+    err = nvs_set_u8(h, KEY_PROV, reason);
     if (err == ESP_OK) {
         err = nvs_commit(h);
     }
     nvs_close(h);
     return err;
+}
+
+bool config_store_provisioning(void)
+{
+    return config_store_provisioning_reason() != CFG_PROV_NONE;
+}
+
+esp_err_t config_store_set_provisioning(bool on)
+{
+    return config_store_set_provisioning_reason(on ? CFG_PROV_FORCED : CFG_PROV_NONE);
 }

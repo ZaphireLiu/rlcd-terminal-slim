@@ -317,9 +317,24 @@ I (1232) prov: http server ready on 192.168.4.1
   cannot set config” 后立即返回，导致 3 次只等了 1 次；现在只在首次设置配置，
   重试只调用 `esp_wifi_connect()` 并各等满 30 s。
 
-- 已知行为（待决策）：失败进 AP 会把 `provisioning` 标志写进 NVS，
-  因此 AP 跨重启保持；路由器短暂故障也会停在 AP，需要重新配网或按 KEY。
-  候选方案：失败标志区分原因，下次启动先重试一次 STA（B 方案）
+- 失败标志按原因区分（B 方案，2026-12-14 已实现）：
+  - `1` = 强制配网（KEY 重置 / 无可用配置），直接进 AP；
+  - `2` = WiFi 失败，**下次启动先重试一次 STA（30 s）**，成功清除标志，
+    仍失败才进 AP；AP 期间断电重启也会再给 STA 一次机会。
+- 实测（错误 WiFi 配置）：
+
+  ```
+  attempt 1/3 → 1.1 s
+  attempt 2/3 → 31.2 s
+  attempt 3/3 → 61.2 s
+  wifi failed → 91.2 s，reason=2 重启
+  attempt 1/1 → 1.1 s
+  wifi retry after failure failed → 31.2 s，原地切 AP
+  AP ssid=... / http server ready → 32.7 s
+  ```
+
+  说明失败后的单次重试和 STA→AP 原地切换都正常；断电后「路由器恢复→自动
+  回到列表」这条成功分支尚未现场验证（代码路径与失败分支相反）。
 
 ## 1. 当前状态
 

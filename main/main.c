@@ -103,8 +103,11 @@ void app_main(void)
 
     const app_config_t *cfg = app_config_get();
 
-    /* 配网判定：显式标志，或 NVS 与编译期都没有可用配置 */
-    bool need_ap = config_store_provisioning();
+    /* 配网判定：
+     * - 1 = 强制配网（KEY 重置 / 无可用配置）
+     * - 2 = WiFi 失败：本 boot 先给一次 30s 重试机会，成功就清标志，失败进 AP */
+    const uint8_t prov = config_store_provisioning_reason();
+    bool need_ap = prov == CFG_PROV_FORCED;
     if (!need_ap && cfg->src != CFG_SRC_NVS &&
         (cfg->wifi_ssid[0] == '\0' || cfg->vk_token[0] == '\0')) {
         need_ap = true;
@@ -129,23 +132,37 @@ void app_main(void)
     s_ui.cfg    = cfg;
     s_ui.banner = s_banner;
 
+    const bool was_wifi_failed = (prov == CFG_PROV_WIFI_FAILED);
+    const int  attempts = was_wifi_failed ? 1 : 3;
     bool connected = false;
-    for (int attempt = 1; attempt <= 3 && !connected; attempt++) {
+    for (int attempt = 1; attempt <= attempts && !connected; attempt++) {
         char line[32];
-        snprintf(line, sizeof(line), "第 %d/3 次", attempt);
+        snprintf(line, sizeof(line), "第 %d/%d 次", attempt, attempts);
         ui_render_message("正在连接 WiFi ...", cfg->wifi_ssid, line, NULL);
-        ESP_LOGI(TAG, "wifi ssid=%s attempt %d/3", cfg->wifi_ssid, attempt);
+        ESP_LOGI(TAG, "wifi ssid=%s attempt %d/%d", cfg->wifi_ssid, attempt, attempts);
         connected = net_wifi_connect(cfg->wifi_ssid, cfg->wifi_pass, 30) == ESP_OK;
     }
     if (!connected) {
-        /* 落 provisioning 标志再重启：保证重启后直接进 AP，而不是又在
-         * 同一套 STA 状态上重试，或 AP 启动失败后回到 STA 循环 */
-        ESP_LOGE(TAG, "wifi failed 3 times, provisioning after reboot");
-        config_store_set_provisioning(true);
-        ui_render_message("WiFi 连接失败", "正在重启进入配网模式",
-                          "手机连接后重新配置", NULL);
-        vTaskDelay(pdMS_TO_TICKS(1500));
-        esp_restart();
+        if (was_wifi_failed) {
+            /* 上一次失败后的那一次重试也没成功：进 AP，但保留 reason=2，
+             * 断电重启时还会再给 STA 一次机会 */
+            ESP_LOGW(TAG, "wifi retry after failure failed, entering AP");
+            ui_render_message("WiFi 连接失败", "进入配网模式",
+                              "手机连接后重新配置", NULL);
+            vTaskDelay(pdMS_TO_TICKS(1500));
+            provision_run(cfg);   /* 不返回 */
+        } else {
+            ESP_LOGE(TAG, "wifi failed, provisioning after reboot");
+            config_store_set_provisioning_reason(CFG_PROV_WIFI_FAILED);
+            ui_render_message("WiFi 连接失败", "正在重启进入配网模式",
+                              "手机连接后重新配置", NULL);
+            vTaskDelay(pdMS_TO_TICKS(1500));
+            esp_restart();
+        }
+    }
+    if (was_wifi_failed) {
+        ESP_LOGI(TAG, "wifi recovered, clearing provisioning flag");
+        config_store_set_provisioning_reason(CFG_PROV_NONE);
     }
 
     ui_render_message("正在同步时间 ...", net_ip_str(), NULL, NULL);

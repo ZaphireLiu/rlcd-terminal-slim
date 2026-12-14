@@ -24,6 +24,7 @@ typedef struct {
     bool             stale;       /* 本次刷新失败，画面是旧数据 */
     int              page;        /* 当前页，从 0 开始 */
     const app_config_t *cfg;      /* 底栏显示配置来源；可为 NULL */
+    const char      *banner;      /* 单行横幅（ntfy），为空则不显示 */
 
     /* 仅 UI_MODE_MESSAGE 使用；ui_render_message() 临时填充 */
     const char      *title;

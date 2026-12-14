@@ -102,6 +102,9 @@ weather_lon = 116.40
 SD 卡 /SETTINGS.INI   >   编译期默认（Kconfig + main/secrets.h）
 ```
 
+ntfy 的三个字段同样遵守这条：`APP_NTFY_URL` / `APP_NTFY_TOPIC` 在 Kconfig，
+`APP_NTFY_TOKEN` 在 `secrets.h`（可选），没有 SD 卡时作为兜底。
+
 - 无卡 / 挂载失败 / 文件不存在 / 字段非法 → **逐字段**回退，不整体放弃；
 - `projects` 全为空或全部非法 → **不做项目过滤**（等价于"所有项目"），不会导致开机失败；
 - 底栏短暂显示配置来源：`CFG:SD` / `CFG:CFG`（编译期），避免"改了没生效又不知道为什么"；

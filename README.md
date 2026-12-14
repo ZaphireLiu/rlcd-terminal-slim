@@ -27,6 +27,7 @@ ESP32-S3-RLCD-4.2（微雪 4.2" 全反射屏，400x300 单色）固件：定时�
 - 刷新后任务变少导致当前页越界时，停在新的最后一页（不会跳回第一页）
 - 隐藏已完成时，filter 会追加 `&& done = false`，响应体从 62KB 降到 12KB
 - HTTP 失败时保留旧画面并在底部显示错误
+- 可选 ntfy 横幅：每 5 min 顺带拉一条消息，显示在列表与底栏之间（不做弹窗）
 - 底栏显示配置来源：`CFG:SD`（读到了 SETTINGS.INI）/ `CFG:CFG`（编译期默认）
 - 单色点阵字体：ASCII + GB2312（7500 字形，16px em / 字格 22px，由 `tools/genfont.py` 生成）
 
@@ -46,7 +47,8 @@ idf.py -p /dev/ttyACM0 flash monitor
 首次编译必须改：`idf.py menuconfig` → *Vikunja Todo Display* → *Vikunja server base URL*，
 或直接改 `sdkconfig.defaults` 里的 `CONFIG_APP_VIKUNJA_URL`。
 
-同一个菜单里还能调 filter 表达式、刷新间隔、是否隐藏已完成任务。
+同一个菜单里还能调 filter 表达式和刷新间隔；ntfy 横幅的地址/主题也可在这里填，
+作为没有 SD 卡时的编译期兜底（SD 卡里的 `SETTINGS.INI` 优先）。
 
 ### 按键测试模式
 
@@ -74,7 +76,7 @@ idf.py -p /dev/ttyACM0 flash monitor
 ## 文档
 
 - `docs/PLAN_Roadmap.md`：**开发路线图**（M0.5 → T2 的已定决策、里程碑、验收标准；当前事实来源）
-- `docs/PLAN_T1Scope.md`：T1 是否保留 ntfy 通知的决策对照表（待拍板）
+- `docs/PLAN_T1Scope.md`：T1 通知方案的决策对照表（已定：横幅，不做弹窗）
 - `docs/PROGRESS.md`：开发进度、踩坑、验证记录
 - `docs/ntfy-evaluation.md`：ntfy 通知接入的实测数据与取舍依据（结论已归档）
 - `docs/sd-config-plan.md`：SD 卡读配置（`SETTINGS.INI`）的实施方案
@@ -100,6 +102,8 @@ main/
   font_cjk16.h      生成的点阵字体（勿手改）
   vikunja.c         HTTP 拉取、分页与排序
   vikunja_parse.c   响应解析（ISO8601 / URL 编码 / v1+v2 信封）
+  ntfy.c            ntfy 轮询（HTTP）
+  ntfy_parse.c      ntfy NDJSON 解析（取最后一条消息）
   net.c             WiFi / SNTP
   ui.c              界面布局
 tools/

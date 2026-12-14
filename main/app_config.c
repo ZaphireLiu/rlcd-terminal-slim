@@ -27,6 +27,9 @@
 #ifndef APP_VIKUNJA_TOKEN
 #define APP_VIKUNJA_TOKEN ""
 #endif
+#ifndef APP_NTFY_TOKEN
+#define APP_NTFY_TOKEN ""
+#endif
 
 #define SETTINGS_PATH       SDCARD_MOUNT_POINT "/SETTINGS.INI"
 #define SETTINGS_MAX_BYTES  4096
@@ -65,6 +68,11 @@ static void load_defaults(void)
     }
     s_cfg.refresh_s = CONFIG_APP_REFRESH_SECONDS;
     s_cfg.link      = CFG_LINK_WIFI;
+
+    /* ntfy 横幅：SD 配置优先，这里是编译期兜底 */
+    snprintf(s_cfg.ntfy_url, sizeof(s_cfg.ntfy_url), "%s", CONFIG_APP_NTFY_URL);
+    snprintf(s_cfg.ntfy_topic, sizeof(s_cfg.ntfy_topic), "%s", CONFIG_APP_NTFY_TOPIC);
+    snprintf(s_cfg.ntfy_token, sizeof(s_cfg.ntfy_token), "%s", APP_NTFY_TOKEN);
 }
 
 static void load_from_sd(void)

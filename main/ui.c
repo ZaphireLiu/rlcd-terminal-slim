@@ -111,6 +111,13 @@ static void render_list(const ui_state_t *st)
         cv_text(CV_W / 2 - 48, CV_H / 2 - 8, "暂无待办", 0, false);
     }
 
+    /* ntfy 横幅：占第 9 行与底栏之间的空档，单行截断 */
+    if (st->banner && st->banner[0]) {
+        char line[sizeof("> ") + 127];
+        snprintf(line, sizeof(line), "> %s", st->banner);
+        cv_text(8, 248, line, CV_W - 16, false);
+    }
+
     /* 底部状态 */
     cv_hline(0, FOOTER_Y - 6, CV_W, false);
     char buf[96];

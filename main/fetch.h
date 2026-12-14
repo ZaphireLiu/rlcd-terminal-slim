@@ -14,6 +14,8 @@ typedef struct {
     esp_err_t err;
     char      err_msg[96];
     time_t    fetched_at;
+    bool      has_banner;     /* 本次取到了新的 ntfy 消息 */
+    char      banner[128];    /* 横幅文案（已截断） */
 } fetch_result_t;
 
 /** 启动网络任务（HTTPS 在独立任务里跑，不阻塞 UI/按键） */

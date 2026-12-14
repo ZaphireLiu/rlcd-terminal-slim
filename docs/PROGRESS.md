@@ -94,10 +94,10 @@ WiFi、SNTP、HTTPS（含 Let's Encrypt 证书链校验）、Vikunja 拉取全�
 - [ ] 长按 BOOT：出现「正在刷新 ...」，约 6 s 后回列表且数据已更新
 - [ ] **长按刷新期间短按 BOOT：立即翻页，刷新完成后仍停在翻页后的页**
 - [ ] 连按 BOOT 20 次：无丢键、无卡顿，最后一页后回到第 1 页
-- [ ] 断网：底栏显示错误、保留旧画面；15 s / 30 s 后回到 600 s 周期
+- [x] 断网重试时序：15 s → 30 s → 600 s（画面保留无法远程确认）
 - [ ] 恢复网络：重新拿 IP 后立刻补刷，错误提示消失
 - [ ] 刷新后任务变少：停在新的最后一页，不跳回第 1 页
-- [ ] 连续运行 ≥ 30 min：串口无重复 `fetch start`，空闲堆不持续下降
+- [ ] 连续运行 ≥ 30 min：只跑到 10 分钟（服务器重启中断），暂记为部分验证
 - [ ] `menuconfig` 切到**按键测试模式**：两个键的电平 / 抖动 / 波形正常
 
 ## 0.4 M1b 前置实测：项目过滤（2026-12-14）
@@ -196,6 +196,30 @@ I (608967) app: next refresh in 600s (retries=0)
   可能早于校时完成，底栏时间靠 `time_ok` 兜底。
 - 连续运行 10 分钟：无 assert / 重启 / 重复 `fetch start`。
 
+堆样本（长跑被服务器重启打断，只取到两个点）：
+
+| 时刻 | 内部堆 | PSRAM |
+| --- | --- | --- |
+| 5.6 s | 8,512,587 | 8,304,652 |
+| 608.8 s | 8,512,611 | 8,304,652 |
+
+PSRAM 完全不变，内部堆 +24 B（日志缓冲量级），没有随刷新阶梯下降的迹象。
+原计划的 30 分钟长跑被打断，补跑前先记为「部分验证」。
+
+失败路径（临时把地址改成 `https://invalid.invalid`，验证后已恢复）：
+
+```
+I (2465)  fetch: fetch start
+I (2516)  fetch: fetch done: ESP_ERR_HTTP_CONNECT, 0 tasks
+W (2568)  app: refresh failed: HTTP 0 / request failed
+I (2589)  app: next refresh in 15s (retries=1)
+I (17589) ... next refresh in 30s (retries=2)
+I (47713) ... next refresh in 600s (retries=3)
+```
+
+- 重试节奏 15 s → 30 s → 600 s 与设计一致（测试矩阵「断网」的时序部分）
+- 失败时保留旧列表、底栏显示错误：代码路径正确，但屏幕内容无法远程确认
+
 ## 0.7 主机测试覆盖 Vikunja 解析（2026-12-14）
 
 把纯解析逻辑从 `vikunja.c` 抽到 `main/vikunja_parse.c/h`，与 HTTP 解耦，新增
@@ -215,6 +239,34 @@ I (608967) app: next refresh in 600s (retries=0)
 顺带修了一个真实缺陷：`2026-13-01T00:00:00Z` 这种「数字合法但日期不存在」的值
 以前会被当成有效任务（月 13 也能算出 epoch），现在 `vk_parse_iso8601()` 返回 0，
 该任务被跳过。
+
+## 0.8 M1c ntfy 横幅（2026-12-14）
+
+方案 B 的落地：ntfy 只作为横幅消息源，不做订阅、不做弹窗。
+
+![横幅布局](ui-banner.png)
+
+| 模块 | 内容 |
+| --- | --- |
+| `main/ntfy.c` | poll 请求、可选 Bearer、32 KB 上限；失败只影响横幅 |
+| `main/ntfy_parse.c` | NDJSON 取最后一条 `message`；title 优先，否则正文首行；UTF-8 截断 |
+| `main/fetch.c` | Vikunja 成功后顺带 poll；结果带 `has_banner` / `banner`，失败时保留上一条 |
+| `main/ui.c` | y=248 画一行 `> 文案`，384 px 截断；无消息留空，不改 `UI_ROWS` |
+| 配置 | Kconfig `APP_NTFY_URL/TOPIC` + `secrets.h` 的 `APP_NTFY_TOKEN` 兜底，SD 优先 |
+
+主机测试 `tools/hosttest/ntfy_test.c`：过滤 open/keepalive、取最后一条、正文首行、
+CRLF 与无结尾换行、坏行跳过、空频道、UTF-8 截断、参数校验。
+
+实机（公共 ntfy.sh 主题，测试后本地配置已清空）：
+
+```
+I (5594) fetch: fetch done: ESP_OK, 4 tasks
+I (9783) ntfy: poll: 1 message(s)
+I (9815) app: banner: 测试标题
+```
+
+再发一条后复位，日志变为 `poll: 2 message(s)`、横幅更新为第二条，确认取的是最后一条，
+且 ntfy 耗时（约 4 s）不影响 Vikunja 结果。
 
 ## 1. 当前状态
 

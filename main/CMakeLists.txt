@@ -14,6 +14,8 @@ idf_component_register(
         "canvas.c"
         "vikunja.c"
         "vikunja_parse.c"
+        "ntfy.c"
+        "ntfy_parse.c"
         "net.c"
         "ui.c"
     INCLUDE_DIRS "."

@@ -11,6 +11,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
+#include "esp_heap_caps.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "nvs_flash.h"
@@ -34,6 +35,7 @@ static vk_list_t  s_list;      /* 当前显示，内容恒定有效 */
 static vk_list_t  s_next;      /* 空闲缓冲，交给网络任务写入 */
 static ui_state_t s_ui;
 static char       s_err[96];
+static char       s_banner[128];   /* ntfy 横幅，跨刷新保留 */
 
 static int64_t now_ms(void)
 {
@@ -94,8 +96,9 @@ void app_main(void)
 
     memset(&s_ui, 0, sizeof(s_ui));
     s_ui.mode = UI_MODE_LIST;
-    s_ui.list = &s_list;
-    s_ui.cfg  = cfg;
+    s_ui.list   = &s_list;
+    s_ui.cfg    = cfg;
+    s_ui.banner = s_banner;
 
     if (cfg->wifi_ssid[0] == '\0' || cfg->vk_token[0] == '\0') {
         ui_render_message("配置缺失",
@@ -209,6 +212,12 @@ void app_main(void)
             s_next.count     = 0;
             s_next.truncated = false;
 
+            /* 横幅只在取到新消息时更新；失败时保留上一条 */
+            if (res.has_banner) {
+                snprintf(s_banner, sizeof(s_banner), "%s", res.banner);
+                ESP_LOGI(TAG, "banner: %s", s_banner);
+            }
+
             s_ui.updated_at = res.fetched_at;
             s_ui.time_ok    = net_time_valid();
             s_ui.ip         = net_ip_str();
@@ -225,6 +234,9 @@ void app_main(void)
             }
             next_fetch_ms = now + (int64_t)interval * 1000;
             ESP_LOGI(TAG, "next refresh in %ds (retries=%d)", interval, retries);
+            ESP_LOGD(TAG, "heap: int=%u psram=%u",
+                     (unsigned)esp_get_free_heap_size(),
+                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
         }
 
         /* 每分钟重画表头时钟 */

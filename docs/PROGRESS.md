@@ -95,6 +95,45 @@ WiFi、SNTP、HTTPS（含 Let's Encrypt 证书链校验）、Vikunja 拉取全�
 - [ ] 连续运行 ≥ 30 min：串口无重复 `fetch start`，空闲堆不持续下降
 - [ ] `menuconfig` 切到**按键测试模式**：两个键的电平/抖动/波形正常（`key.c` 与 `keytest.c` 不共存验证）
 
+## 0.4 M1b 前置实测：项目过滤（2026-12-14）
+
+用只读 token 直连实测 `/api/v2/tasks`，结论决定 M1b 的取数方式（只记录状态码与条数，不含任务内容）。
+
+| # | 实测项 | 结果 |
+| --- | --- | --- |
+| 1 | `filter=project_id = 2` | 200，返回项全部属于该项目 |
+| 2 | `filter=due_date > 1970-01-02 && project_id = 2` | 200，50 条 |
+| 3 | `filter=... && project_id in (2,4)` | **400**：`in (...)` 不是合法语法 |
+| 4 | `filter=... && (project_id = 2 \|\| project_id = 4)` | 200，64 条 |
+| 5 | 去掉括号的 `a && b \|\| c` | 200，76 条 → 与 #4 不等价，**必须带括号** |
+| 6 | `GET /api/v2/projects/2/tasks` | 200，可用（备选路径） |
+| 7 | `per_page=200` | 仍只返回 50 条 → 服务端上限 50，分页逻辑不能省 |
+| 8 | 8 个项目 OR 的 filter（189 字符，编码后 268） | 200 → 服务端不限制 filter 长度 |
+
+结论：
+
+- M1b 用 `filter=... && project_id = N`，按键切换时按项目重新取数；payload 最小，
+  也不需要 `in (...)`。
+- 若以后要「一次取所有白名单项目」，必须写成带括号的 `||`；8 个项目约 189 字符，
+  会超过当前 `vk_filter[128]` 上限，届时要再加宽。
+- 只读 token 有 `project_id` 过滤权限，**不需要**退回 `/api/v2/projects/{id}/tasks`。
+
+## 0.5 M1a 准备：INI 解析器（2026-12-14）
+
+把 `SETTINGS.INI` 的解析做成纯 C 模块，先在没有板子的情况下验证：
+
+| 项 | 内容 |
+| --- | --- |
+| `main/ini.c/h` | 逐行扫描、无动态内存；BOM / CRLF / 空白 / 大小写 / 行尾注释都处理 |
+| `tools/hosttest/ini_test.c` | 15 组用例：基础、BOM+CRLF、注释边界、`;` 在密码里、超长行、空值、重复键、无结尾换行、UTF-8、回调中止、参数校验 |
+| `tools/build.sh test` | 新增子命令，gcc 直接编译运行，不需要 ESP-IDF |
+
+与 `sd-config-plan.md` 的一处规则修订：`#` / `;` 只有位于行首或**前面是空白**时才算注释，
+否则 `wifi_pass = p@ss;word` 会被截成 `p@ss`。文档与示例已同步。
+
+待办（需要 `PLAN_T1Scope.md` 的决策）：`app_config_parse()` 的字段映射、
+`projects` 列表解析、SDMMC 挂载与回退逻辑。
+
 ## 1. 当前状态
 
 | 环节 | 状态 |
@@ -201,6 +240,8 @@ cd <项目目录>
 
 - [`PLAN_Roadmap.md`](PLAN_Roadmap.md)：**开发路线图**——T1（待办 + 消息终端）到 T2（多应用）的
   已定决策、里程碑、改动清单与验收标准。后续开发以它为准。
+- [`PLAN_T1Scope.md`](PLAN_T1Scope.md)：T1 是否保留 ntfy 通知、采用哪种通知形态的决策对照表，
+  附各方案对配置字段与工期的影响。
 - [`ntfy-evaluation.md`](ntfy-evaluation.md)：ntfy 通知接入的方案评估、实测单次请求字节数、
   月度流量（5min Vikunja + 1min ntfy ≈ 427MB/月）、功耗换算、双板模式设计建议。
   结论已归档：**5min 轮询 + 弹窗 + 未读徽标**。

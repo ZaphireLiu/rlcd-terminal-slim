@@ -93,6 +93,9 @@ T1 的核心判断：**瓶颈不是功能，是架构**。现在所有逻辑挤�
 
 ### M1a SD 配置（1.5 天）
 
+> 状态：INI 解析器与主机测试已完成（2026-12-14，见 `PROGRESS.md` 第 0.5 节）；
+> 字段映射要等 `PLAN_T1Scope.md` 的 ntfy 决策确定后再落地。
+
 见 [`sd-config-plan.md`](sd-config-plan.md)（已按本文更新）。
 要点：新增 `projects` / `ntfy_*` / `link` 字段，删除 `hide_done`。
 

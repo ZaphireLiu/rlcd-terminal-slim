@@ -39,6 +39,8 @@ idf.py build
 idf.py -p /dev/ttyACM0 flash monitor
 ```
 
+主机侧单元测试（不需要板子）：`./tools/build.sh test`
+
 服务器地址的 Kconfig 默认值是占位符 `https://vikunja.example.com`，
 首次编译必须改：`idf.py menuconfig` → *Vikunja Todo Display* → *Vikunja server base URL*，
 或直接改 `sdkconfig.defaults` 里的 `CONFIG_APP_VIKUNJA_URL`。
@@ -71,6 +73,7 @@ idf.py -p /dev/ttyACM0 flash monitor
 ## 文档
 
 - `docs/PLAN_Roadmap.md`：**开发路线图**（M0.5 → T2 的已定决策、里程碑、验收标准；当前事实来源）
+- `docs/PLAN_T1Scope.md`：T1 是否保留 ntfy 通知的决策对照表（待拍板）
 - `docs/PROGRESS.md`：开发进度、踩坑、验证记录
 - `docs/ntfy-evaluation.md`：ntfy 通知接入的实测数据与取舍依据（结论已归档）
 - `docs/sd-config-plan.md`：SD 卡读配置（`SETTINGS.INI`）的实施方案
@@ -86,6 +89,7 @@ main/
   key.c             非阻塞按键事件（短按/长按，两个键独立计时）
   fetch.c           网络任务：HTTPS 拉取后把结果投递给主循环
   app_config.c      配置抽象（M0.5 只有 Kconfig + secrets.h 来源）
+  ini.c             INI 解析（SD 卡的 SETTINGS.INI，M1a）
   keytest.c         按键测试模式（Kconfig 切换，屏幕实时显示电平/抖动）
   rlcd.c            ST7305 驱动（SPI + 1bpp 竖排块格式转换）
   canvas.c          1bpp 画布、点线矩形、UTF-8 文本绘制
@@ -99,7 +103,8 @@ tools/
   preview.py        把字体渲染成 PNG 预览
   preview_ui.py     用样例数据渲染整套界面，见 docs/ui-preview.png
   sample_tasks.json 预览用虚构任务
-  build.sh          一键 build / flash / monitor
+  build.sh          一键 build / flash / monitor / test
+  hosttest/         主机侧单元测试（gcc 直接跑，不需要 ESP-IDF 或板子）
 ```
 
 生成字体（换字号或换字体时）：

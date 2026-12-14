@@ -130,14 +130,18 @@ WiFi、SNTP、HTTPS（含 Let's Encrypt 证书链校验）、Vikunja 拉取全�
 | 项 | 内容 |
 | --- | --- |
 | `main/ini.c/h` | 逐行扫描、无动态内存；BOM / CRLF / 空白 / 大小写 / 行尾注释都处理 |
+| `main/settings.c/h` | 字段映射与校验：`link`、字符串截断（UTF-8 边界）、`refresh_s` 范围、`projects` 列表、ntfy 三个字段、M2 字段 |
 | `tools/hosttest/ini_test.c` | 15 组用例：基础、BOM+CRLF、注释边界、`;` 在密码里、超长行、空值、重复键、无结尾换行、UTF-8、回调中止、参数校验 |
+| `tools/hosttest/settings_test.c` | 覆盖未知键、越界回退、重复键、`projects` 非法项/超 8 项/名称截断、大小写 key |
 | `tools/build.sh test` | 新增子命令，gcc 直接编译运行，不需要 ESP-IDF |
 
 与 `sd-config-plan.md` 的一处规则修订：`#` / `;` 只有位于行首或**前面是空白**时才算注释，
 否则 `wifi_pass = p@ss;word` 会被截成 `p@ss`。文档与示例已同步。
 
-待办（需要 `PLAN_T1Scope.md` 的决策）：`app_config_parse()` 的字段映射、
-`projects` 列表解析、SDMMC 挂载与回退逻辑。
+同时完成 `hide_done` 清理：`app_config_t`、Kconfig、`sdkconfig.defaults` 都删掉该开关，
+`fetch.c` 无条件追加 `&& done = false`，`ui.c` 去掉 3 处 `#ifdef`。
+
+剩余（必须上板）：SDMMC 挂载/卸载、启动时用 SD 覆盖默认值、`CFG:SD/CFG` 来源显示。
 
 ## 0.6 M0.5 实机验证记录（2026-12-14）
 

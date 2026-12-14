@@ -127,9 +127,11 @@ NVS init
 | 文件 | 改动 | 规模 |
 | --- | --- | --- |
 | `main/sdcard.c/h` | **新增**：1-bit SDMMC 挂载、读文本文件、卸载 | ~80 行 |
-| `main/app_config.c/h` | **新增**：`app_config_t`、默认值、INI 解析（含 `projects` 列表）、校验、来源枚举 | ~260 行 |
+| `main/app_config.c/h` | `app_config_t`、默认值、来源枚举、加载顺序 | ~100 行 |
+| `main/ini.c/h` | **新增**：纯 INI 解析（无动态内存；已主机测试） | ~120 行 |
+| `main/settings.c/h` | **新增**：字段映射与校验、`projects` 列表解析（已主机测试） | ~230 行 |
 | `main/main.c` | 启动流程插入配置加载；`refresh()` / `build_filter()` 改用 `g_cfg` | 改 ~40 行 |
-| `main/ui.c/h` | **删除** 3 处 `#ifdef CONFIG_APP_HIDE_DONE`（净减）；底栏显示配置来源 | 改 ~20 行 |
+| `main/ui.c/h` | 删除 `#ifdef CONFIG_APP_HIDE_DONE`（已完成）；底栏显示配置来源 | 改 ~20 行 |
 | `main/key.c/h`（M0.5 新增） | 无改动，仅确认按键行为不受配置影响 | 0 |
 | `main/CMakeLists.txt` | 加 `fatfs`、`sdmmc` 依赖与新源文件 | 2 行 |
 | `main/secrets.h.example` | 注明"这里只是没插卡时的兜底" | 数行 |

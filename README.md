@@ -90,6 +90,7 @@ main/
   fetch.c           网络任务：HTTPS 拉取后把结果投递给主循环
   app_config.c      配置抽象（M0.5 只有 Kconfig + secrets.h 来源）
   ini.c             INI 解析（SD 卡的 SETTINGS.INI，M1a）
+  settings.c        INI 字段映射与校验（M1a）
   keytest.c         按键测试模式（Kconfig 切换，屏幕实时显示电平/抖动）
   rlcd.c            ST7305 驱动（SPI + 1bpp 竖排块格式转换）
   canvas.c          1bpp 画布、点线矩形、UTF-8 文本绘制
@@ -104,7 +105,7 @@ tools/
   preview_ui.py     用样例数据渲染整套界面，见 docs/ui-preview.png
   sample_tasks.json 预览用虚构任务
   build.sh          一键 build / flash / monitor / test
-  hosttest/         主机侧单元测试（gcc 直接跑，不需要 ESP-IDF 或板子）
+  hosttest/         主机侧单元测试（INI / 配置映射，gcc 直接跑）
 ```
 
 生成字体（换字号或换字体时）：

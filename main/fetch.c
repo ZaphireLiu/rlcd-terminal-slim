@@ -30,14 +30,10 @@ static QueueHandle_t s_req_queue;
 static QueueHandle_t s_res_queue;
 static bool          s_busy;    /* 只在主任务里读写 */
 
-/* 有 due date 的任务；隐藏已完成时让服务端只返回未完成的 */
+/* 有 due date 的任务；已完成的一律不取（需求：只看未完成） */
 static void build_filter(const app_config_t *cfg, char *out, size_t len)
 {
-    if (cfg->hide_done) {
-        snprintf(out, len, "%s && done = false", cfg->vk_filter);
-    } else {
-        snprintf(out, len, "%s", cfg->vk_filter);
-    }
+    snprintf(out, len, "%s && done = false", cfg->vk_filter);
 }
 
 static void fetch_task(void *arg)

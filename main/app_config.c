@@ -51,9 +51,7 @@ const app_config_t *app_config_get(void)
                  n, (int)sizeof(s_cfg.vk_filter) - 1);
     }
     s_cfg.refresh_s = CONFIG_APP_REFRESH_SECONDS;
-#ifdef CONFIG_APP_HIDE_DONE
-    s_cfg.hide_done = true;
-#endif
+    s_cfg.link      = CFG_LINK_WIFI;
 
     s_loaded = true;
     return &s_cfg;

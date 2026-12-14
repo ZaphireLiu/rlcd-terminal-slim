@@ -10,9 +10,6 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 # 你的 Vikunja 地址（占位符，改这里或 idf.py menuconfig）
 CONFIG_APP_VIKUNJA_URL="https://vikunja.example.com"
 
-# 默认隐藏已完成任务（需求：只显示未完成的待办）
-CONFIG_APP_HIDE_DONE=y
-
 # 8MB Octal PSRAM
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y

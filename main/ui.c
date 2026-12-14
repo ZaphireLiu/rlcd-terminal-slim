@@ -41,11 +41,6 @@ int ui_page_count(const vk_list_t *list)
 {
     int n = 0;
     for (int i = 0; i < list->count; i++) {
-#ifdef CONFIG_APP_HIDE_DONE
-        if (list->items[i].done) {
-            continue;
-        }
-#endif
         n++;
     }
     int pages = (n + UI_ROWS - 1) / UI_ROWS;
@@ -63,11 +58,6 @@ static void render_list(const ui_state_t *st)
     int idx = 0;
     int visible_total = 0;
     for (int i = 0; i < list->count; i++) {
-#ifdef CONFIG_APP_HIDE_DONE
-        if (list->items[i].done) {
-            continue;
-        }
-#endif
         visible_total++;
     }
     time_t now = st->time_ok ? time(NULL) : 0;
@@ -82,11 +72,6 @@ static void render_list(const ui_state_t *st)
 
     for (int i = 0; i < list->count && shown < UI_ROWS; i++) {
         const vk_task_t *t = &list->items[i];
-#ifdef CONFIG_APP_HIDE_DONE
-        if (t->done) {
-            continue;
-        }
-#endif
         if (idx++ < skip) {
             continue;
         }

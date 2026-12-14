@@ -6,6 +6,7 @@ idf_component_register(
         "app_config.c"
         "ini.c"
         "settings.c"
+        "sdcard.c"
         "keytest.c"
         "rlcd.c"
         "font.c"
@@ -27,4 +28,6 @@ idf_component_register(
         esp_event
         mbedtls
         lwip
+        sdmmc
+        fatfs
 )

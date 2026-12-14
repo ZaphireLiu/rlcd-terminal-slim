@@ -95,6 +95,7 @@ void app_main(void)
     memset(&s_ui, 0, sizeof(s_ui));
     s_ui.mode = UI_MODE_LIST;
     s_ui.list = &s_list;
+    s_ui.cfg  = cfg;
 
     if (cfg->wifi_ssid[0] == '\0' || cfg->vk_token[0] == '\0') {
         ui_render_message("配置缺失",

@@ -27,6 +27,7 @@ ESP32-S3-RLCD-4.2（微雪 4.2" 全反射屏，400x300 单色）固件：定时�
 - 刷新后任务变少导致当前页越界时，停在新的最后一页（不会跳回第一页）
 - 隐藏已完成时，filter 会追加 `&& done = false`，响应体从 62KB 降到 12KB
 - HTTP 失败时保留旧画面并在底部显示错误
+- 底栏显示配置来源：`CFG:SD`（读到了 SETTINGS.INI）/ `CFG:CFG`（编译期默认）
 - 单色点阵字体：ASCII + GB2312（7500 字形，16px em / 字格 22px，由 `tools/genfont.py` 生成）
 
 ## 构建
@@ -91,6 +92,7 @@ main/
   app_config.c      配置抽象（M0.5 只有 Kconfig + secrets.h 来源）
   ini.c             INI 解析（SD 卡的 SETTINGS.INI，M1a）
   settings.c        INI 字段映射与校验（M1a）
+  sdcard.c          1-bit SDMMC 挂载 / 读文本 / 卸载（M1a）
   keytest.c         按键测试模式（Kconfig 切换，屏幕实时显示电平/抖动）
   rlcd.c            ST7305 驱动（SPI + 1bpp 竖排块格式转换）
   canvas.c          1bpp 画布、点线矩形、UTF-8 文本绘制

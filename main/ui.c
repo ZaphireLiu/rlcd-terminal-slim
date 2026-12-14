@@ -121,12 +121,13 @@ static void render_list(const ui_state_t *st)
         struct tm tm;
         localtime_r(&st->updated_at, &tm);
         const int pages = ui_page_count(list);
+        const char *src = (st->cfg && st->cfg->src == CFG_SRC_SD) ? "CFG:SD" : "CFG:CFG";
         if (pages > 1) {
-            snprintf(buf, sizeof(buf), "共 %d 项  %d/%d 页  更新 %02d:%02d", visible_total,
-                     st->page + 1, pages, tm.tm_hour, tm.tm_min);
+            snprintf(buf, sizeof(buf), "%s 共 %d 项 %d/%d 页 %02d:%02d", src,
+                     visible_total, st->page + 1, pages, tm.tm_hour, tm.tm_min);
         } else {
-            snprintf(buf, sizeof(buf), "共 %d 项  更新 %02d:%02d", visible_total,
-                     tm.tm_hour, tm.tm_min);
+            snprintf(buf, sizeof(buf), "%s 共 %d 项 %02d:%02d", src,
+                     visible_total, tm.tm_hour, tm.tm_min);
         }
         cv_text(6, FOOTER_Y, buf, 0, false);
         const char *ip = st->ip ? st->ip : "";

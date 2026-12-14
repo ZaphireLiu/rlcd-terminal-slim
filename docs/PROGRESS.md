@@ -141,7 +141,24 @@ WiFi、SNTP、HTTPS（含 Let's Encrypt 证书链校验）、Vikunja 拉取全�
 同时完成 `hide_done` 清理：`app_config_t`、Kconfig、`sdkconfig.defaults` 都删掉该开关，
 `fetch.c` 无条件追加 `&& done = false`，`ui.c` 去掉 3 处 `#ifdef`。
 
-剩余（必须上板）：SDMMC 挂载/卸载、启动时用 SD 覆盖默认值、`CFG:SD/CFG` 来源显示。
+### 实机：无卡回退（2026-12-14）
+
+板子未插卡，烧录后启动日志：
+
+```
+W (1098) sd: mount failed (ESP_ERR_TIMEOUT): 卡未插入，或不是 FAT32
+I (1098) cfg: source=KCONFIG link=wifi ssid=...
+I (1098) cfg: url=... token=tk_**** refresh=600s filter='due_date > 1970-01-02'
+I (1099) cfg: projects=0 ntfy_topic=(off)
+...
+I (5712) app: refreshed: 4 tasks
+```
+
+- 无卡时 ~10 ms 内返回，不阻塞启动，回退到 Kconfig 配置（测试矩阵 #1 通过）
+- 配置摘要日志已脱敏（token 只留前 5 字符）
+- 底栏显示 `CFG:CFG`（屏幕内容无法远程确认，仅确认代码路径）
+
+仍待插卡验证：`SETTINGS.INI` 生效、坏字段逐项回退、`CFG:SD`。
 
 ## 0.6 M0.5 实机验证记录（2026-12-14）
 

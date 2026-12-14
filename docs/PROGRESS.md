@@ -84,8 +84,13 @@ WiFi、SNTP、HTTPS（含 Let's Encrypt 证书链校验）、Vikunja 拉取全�
 
 **B. 实机**
 
-- [ ] 开机依次出现：配置检查 → 连接 WiFi → 同步时间 → 首次拉取 → 列表
-- [ ] 列表、表头、底栏（总数 / 页码 / 更新时间 / IP）与重构前一致
+> 2026-12-14 第一次实机：板子接在开发机上，通过 SSH 远程烧录 + 抓串口。
+> 屏幕看不到、按键没人按，所以只勾「日志 / 网络」类，其余留到现场。
+
+- [x] 开机顺序（串口）：`ST7305 ready` → `got ip` → `sntp synced` → `fetch start/done` → `next refresh in 600s`
+- [x] 首次拉取成功：4 条（`done = false` + 有 due date）
+- [ ] 600 s 周期按时触发（第二次刷新，见 0.6；验证中）
+- [ ] 屏幕视觉：列表 / 表头 / 底栏是否与重构前一致（远程看不到屏）
 - [ ] 长按 BOOT：出现「正在刷新 ...」，约 6 s 后回列表且数据已更新
 - [ ] **长按刷新期间短按 BOOT：立即翻页，刷新完成后仍停在翻页后的页**
 - [ ] 连按 BOOT 20 次：无丢键、无卡顿，最后一页后回到第 1 页
@@ -93,7 +98,7 @@ WiFi、SNTP、HTTPS（含 Let's Encrypt 证书链校验）、Vikunja 拉取全�
 - [ ] 恢复网络：重新拿 IP 后立刻补刷，错误提示消失
 - [ ] 刷新后任务变少：停在新的最后一页，不跳回第 1 页
 - [ ] 连续运行 ≥ 30 min：串口无重复 `fetch start`，空闲堆不持续下降
-- [ ] `menuconfig` 切到**按键测试模式**：两个键的电平/抖动/波形正常（`key.c` 与 `keytest.c` 不共存验证）
+- [ ] `menuconfig` 切到**按键测试模式**：两个键的电平 / 抖动 / 波形正常
 
 ## 0.4 M1b 前置实测：项目过滤（2026-12-14）
 
@@ -133,6 +138,31 @@ WiFi、SNTP、HTTPS（含 Let's Encrypt 证书链校验）、Vikunja 拉取全�
 
 待办（需要 `PLAN_T1Scope.md` 的决策）：`app_config_parse()` 的字段映射、
 `projects` 列表解析、SDMMC 挂载与回退逻辑。
+
+## 0.6 M0.5 实机验证记录（2026-12-14）
+
+烧录 `c49b43d` 的固件后复位抓串口（只摘关键行）：
+
+```
+I (24)    boot: ESP-IDF v5.5.5-dirty 2nd stage bootloader
+I (716)   app_init: Project name: rlcd-terminal-slim
+I (1065)  rlcd: ST7305 ready, 400x300, fb=15000 bytes
+I (1088)  app: wifi ssid=...
+I (2384)  net: got ip 192.0.2.129
+I (2426)  fetch: fetch start
+I (3347)  net: sntp synced
+I (11027) fetch: fetch done: ESP_OK, 4 tasks
+I (11053) app: refreshed: 4 tasks
+I (11079) app: next refresh in 600s (retries=0)
+```
+
+观察：
+
+- 首次拉取耗时 **8.6 s**（2.4 s → 11.0 s），比旧固件记录的 4–6 s 长；
+  首次请求包含完整 TLS 握手，属于一次性成本，后续周期刷新再观察。
+- `sntp synced` 出现在 `fetch start` 之后（晚约 0.9 s）：首次拉取的 `updated_at`
+  可能早于校时完成，底栏时间靠 `time_ok` 兜底。
+- 复位后 70 s 内无 assert / 重启 / 重复 `fetch start`。
 
 ## 1. 当前状态
 

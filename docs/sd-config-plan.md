@@ -49,11 +49,10 @@ refresh_s   = 600               ; 30 ~ 3600，默认 600
 # 格式 <项目ID>:<显示名>，逗号分隔，显示名建议 ≤ 6 个汉字
 projects    = 42:工作, 87:生活, 103:学习
 
-# ntfy 弹窗（M1c）
+# ntfy 横幅（M1c）
 ntfy_url    = https://ntfy.example.com
 ntfy_topic  = my-topic
 ntfy_token  = tk_xxxxxxxx
-ntfy_prio   = 3                 ; 低于此优先级只计未读，不弹窗
 
 # 信息框（M2，暂时只解析不生效）
 info_box    = 0                 ; 0 关闭 / 1 表头轮换 / 2 独立页
@@ -83,9 +82,8 @@ weather_lon = 116.40
 | `refresh_s` | int | 30–3600 | 越界 → 默认 600，WARN |
 | `projects` | 列表 | ≤ 8 项，每项 `ID:名称` | 非法项跳过 + WARN；全空 → 不做项目过滤 |
 | `ntfy_url` | string | 128 字节 | 截断 + WARN |
-| `ntfy_topic` | string | 64 字节 | 截断 + WARN；为空 → 关闭弹窗功能 |
+| `ntfy_topic` | string | 64 字节 | 截断 + WARN；为空 → 不显示横幅 |
 | `ntfy_token` | string | 96 字节 | 截断 + WARN |
-| `ntfy_prio` | int | 1–5 | 越界 → 3，WARN |
 | `info_box` | int | 0 / 1 / 2 | 其他 → 0，WARN |
 | `weather_lat` | float | -90 ~ 90 | 越界 → 不启用天气 |
 | `weather_lon` | float | -180 ~ 180 | 同上 |
@@ -169,7 +167,7 @@ NVS init
 | 7 | `projects` 写 3 项 | 表头显示第 1 项，序号 `1/3` |
 | 8 | `projects` 含非法项（`abc:工作`、空名） | 跳过该项 + WARN，其余正常 |
 | 9 | `projects` 为空 / 整行删除 | 不做项目过滤，拉全部项目 |
-| 10 | `ntfy_topic` 为空 | 关闭弹窗功能，其余功能不受影响 |
+| 10 | `ntfy_topic` 为空 | 不显示横幅，其余功能不受影响 |
 | 11 | `link = usb` | 本期仅日志体现（实际行为在 T1.5） |
 | 12 | 配好后重启 | 稳定复现，无内存泄漏、无挂载残留 |
 

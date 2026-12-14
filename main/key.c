@@ -120,3 +120,18 @@ bool key_next_event(key_event_t *out)
 {
     return s_queue && xQueueReceive(s_queue, out, 0) == pdTRUE;
 }
+
+bool key_boot_held(uint32_t ms)
+{
+    const gpio_num_t gpio = s_keys[KEY_ID_USER].gpio;
+    if (gpio_get_level(gpio) != 0) {
+        return false;
+    }
+    for (uint32_t waited = 0; waited < ms; waited += 50) {
+        vTaskDelay(pdMS_TO_TICKS(50));
+        if (gpio_get_level(gpio) != 0) {
+            return false;
+        }
+    }
+    return true;
+}

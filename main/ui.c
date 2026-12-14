@@ -128,7 +128,7 @@ static void render_list(const ui_state_t *st)
         struct tm tm;
         localtime_r(&st->updated_at, &tm);
         const int pages = ui_page_count(list);
-        const char *src = (st->cfg && st->cfg->src == CFG_SRC_SD) ? "CFG:SD" : "CFG:CFG";
+        const char *src = (st->cfg && st->cfg->src == CFG_SRC_NVS) ? "CFG:NVS" : "CFG:CFG";
         if (pages > 1) {
             snprintf(buf, sizeof(buf), "%s 共 %d 项 %d/%d 页 %02d:%02d", src,
                      visible_total, st->page + 1, pages, tm.tm_hour, tm.tm_min);

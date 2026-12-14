@@ -34,7 +34,7 @@ T1 的核心判断：**瓶颈不是功能，是架构**。现在所有逻辑挤�
 | # | 决策 | 结论 | 理由 |
 | --- | --- | --- | --- |
 | 1 | T1 是否改硬件 | **不改** | 两个 GPIO 键够用；先收口功能，T2 功能增加再谈编码器 |
-| 2 | Vikunja 项目从哪来 | **`SETTINGS.INI` 固定白名单** | 免去 `/api/v1/projects` 的权限风险与父子项目树；显示名由人填，显示内容、顺序都可控 |
+| 2 | Vikunja 项目从哪来 | **配网 JSON / 编译期固定白名单** | 免去 `/api/v1/projects` 的权限风险与父子项目树；显示名由人填，显示内容、顺序都可控 |
 | 3 | 已完成任务 | **一律不显示**，删掉 `hide_done` 开关 | 需求明确（注重未完成任务）；少一个字段、少一批 `#ifdef` |
 | 4 | 刷新周期 | **统一 5 min**，Vikunja 与 ntfy 同一周期内串行拉 | 两个请求共用一个 WiFi 唤醒窗口，比两个独立定时器省电 |
 | 5 | ntfy 传输 | **不订阅、5 min 周期顺带拉一条** | 横幅只需要最新一条；WS 常连 15–30 mA，轮询订阅的即时性对只读终端价值有限 |
@@ -55,7 +55,7 @@ ntfy 与通知形态已定为 **方案 B：横幅信息源**（对照表见 [`PL
 - M1c 从「弹窗（3.5–4.5 天）」缩为「横幅（0.5–1 天）」。
 
 **仍待定**：T2 输入——手机网页（SoftAP）可能同时作为配置设置/更改的方式。
-M1a 的 SD 配置落地后，SoftAP 的剩余价值主要是"不拔卡改配置"，届时再评估。
+手机网页（SoftAP）已在 M1a 作为配网方式落地，T2 的输入只剩编码器等备选。
 
 ## 3. 里程碑
 
@@ -74,7 +74,7 @@ M1a 的 SD 配置落地后，SoftAP 的剩余价值主要是"不拔卡改配置"
 | 统一 tick | `main/main.c` | 主循环 100 ms 一步，用计数器表达超时（`popup_left_ms` / `next_fetch_ms` / `header_min`）；UI 层禁止 `vTaskDelay` |
 | 网络任务 | 新增 `main/fetch.c/h` | FreeRTOS 任务跑 HTTPS，结果投递到 `app_state`；UI 只读快照，按键不再被 HTTP 卡住 |
 | 页面状态 | `main/ui.c/h` | `ui_mode_t { UI_LIST, UI_MESSAGE }`，`ui_render()` 按模式分发；弹窗模式随 M1c 再加 |
-| 配置抽象 | 新增 `main/app_config.c/h` | `app_config_t` + 来源枚举；M0.5 只有 Kconfig 来源，M1a 加 SD 来源 |
+| 配置抽象 | 新增 `main/app_config.c/h` | `app_config_t` + 来源枚举；M0.5 只有 Kconfig 来源，M1a 加 NVS 来源 |
 
 验收：
 
@@ -83,15 +83,35 @@ M1a 的 SD 配置落地后，SoftAP 的剩余价值主要是"不拔卡改配置"
 - [ ] 串口日志能看出 refresh 跑在独立任务里
 - [ ] 现有功能零回归（翻页 / 刷新 / 失败提示 / 重连补刷）
 
-### M1a SD 配置（1.5 天）
+### M1a 配置存储与配网（2.5–3.5 天）
 
-> 状态：INI 解析、字段映射、SDMMC 挂载与启动加载均已实现（2026-12-14）；
-> 无卡回退路径已实机验证，插卡后的 `SETTINGS.INI` 生效路径待验证。
+> 状态：已实现并做过串口/日志级验证（2026-12-14）。手机连 AP 提交页面的
+> 完整链路因开发机无无线网卡，未做端到端验证。
 
-见 [`sd-config-plan.md`](sd-config-plan.md)（已按本文更新）。
-要点：新增 `projects` / `ntfy_*` / `link` 字段，删除 `hide_done`。
+**决定：放弃 SD 卡配置路线**（`sdcard.c` / `ini.c` / `settings.c` 保留但不再编译），改为：
 
-验收：采用 `sd-config-plan.md` 第 8 节的测试矩阵（按新字段调整后）。
+- 首次开机（NVS 与编译期都没有可用配置）或显式重置时进入 **SoftAP**；
+- 手机连 `RLCD-<MAC 后 4 位>`，打开 `192.168.4.1`，粘贴整份 JSON；
+- JSON 全量校验（版本、必填、范围、未知字段报错），通过后写入 **NVS 单 blob**
+  （魔数 + 版本 + CRC），保存成功即重启；
+- 编译期 `Kconfig + secrets.h` 仍作为兜底；两者都没有才自动进 AP；
+- WiFi 连续失败 3 次（每次 30 s）进入 AP；AP 一直保持到配置成功；
+- 开机按住 **KEY(GPIO18) 3 秒**清除配置并进入 AP（同时置 `provisioning` 标志，
+  避免编译期兜底把重置吃掉）；
+- NVS 明文保存 token，不做加密（与 SD 方案一致，写进风险清单）。
+
+代码：`config_store`、`config_json`、`provision`；调试辅助 `debug_serial`
+（Kconfig 默认关闭，可串口导入/重置，用于无手机时验证）。
+
+验收：
+
+- [x] 串口导入 JSON → 写入 NVS → 重启后 `source=NVS`
+- [x] `reset` → AP 启动、日志打印 SSID/密码、HTTP server ready
+- [x] `sta` → 清除 provisioning 标志，回退编译期配置
+- [ ] 手机连 AP、打开页面、提交 JSON 的完整链路（缺无线网卡）
+- [ ] JSON 校验失败时页面展示逐字段错误
+- [ ] 插入错误 WiFi 后连续失败 3 次自动进 AP
+- [ ] 新配置覆盖旧配置、重启后仍生效
 
 ### M1b 项目切换（1–1.5 天）
 
@@ -175,7 +195,7 @@ M0.5–M2 全部通过后打壳。此时仍是两键 + 电源键，硬件零改�
 | 协议 | JSON Lines，`type` 区分 `tasks` / `notify` / `sys` / `ping` |
 | 心跳 | agent 每 10 s 发 `ping`；板子 30 s 收不到 → 底栏 `PC 离线`，保留最后数据 |
 | 固件改动 | 把 `vikunja.c` 里"cJSON → `vk_task_t`"抽成 `vk_parse_tasks()`，HTTP 与串口共用 |
-| 模式开关 | `SETTINGS.INI` 的 `link = wifi / usb` |
+| 模式开关 | 配置里的 `link = wifi / usb`（NVS / JSON） |
 
 **副作用（正面）**：agent 模式下 TLS 和 ntfy 订阅都在 PC 上跑，
 通知延迟从 5 min 变成 <1 s，流量与功耗问题一并消失。
@@ -251,7 +271,8 @@ T1 没有弹窗层：ntfy 消息只更新列表底部的横幅，不改变界面
 ### 4.5 配置结构
 
 ```c
-typedef enum { CFG_SRC_KCONFIG, CFG_SRC_SD } cfg_src_t;
+typedef enum { CFG_SRC_KCONFIG, CFG_SRC_NVS } cfg_src_t;
+typedef enum { CFG_LINK_WIFI, CFG_LINK_USB } cfg_link_t;
 
 typedef struct {
     uint32_t id;
@@ -260,6 +281,7 @@ typedef struct {
 
 typedef struct {
     cfg_src_t     src;
+    cfg_link_t    link;
     char          wifi_ssid[33];
     char          wifi_pass[65];
     char          vk_url[128];
@@ -299,12 +321,14 @@ usb 模式:   USB_AGENT
 
 | 项 | 值 |
 | --- | --- |
-| 来源 | `GET {ntfy_url}/{topic}/json?poll=1&since=<上次 time>` |
-| 取用 | NDJSON 里最后一条 `event == "message"`，只留 `title`（无则正文首行） |
-| 实现 | `main/ntfy.c`（HTTP）+ `main/ntfy_parse.c`（解析，主机可测） |
-| 首次 | `since=1h`；为空则不显示 |
-| 失败 | 保留上一条，`since` 不前移，不影响任务列表 |
-| 更新 | 与 Vikunja 同周期（5 min），无超时、无交互 |
+| 拉取 | `GET {ntfy_url}/{topic}/json?poll=1&since=24h`，流式扫描 |
+| 实现 | `main/ntfy.c`（HTTP）+ `main/ntfy_parse.c`（解析/选择，主机可测） |
+| 消息格式 | `title` = 展示文本；body = `{"version":1,"ttl":300,"msg":"..."}` |
+| 元数据规则 | `version==1` 且 `ttl` 为 1..86400 秒；缺失/越界**不显示**；`msg` 空则回退 |
+| fallback | 普通文本 / 解析失败 / 版本不符：priority=3，过期=消息时间+450s，文本取 title，其次非 JSON body |
+| 过滤 | `time + ttl < now` 的消息剔除；时钟无效时整条横幅不显示 |
+| 选择 | priority 降序 → time 降序 → 响应行序（先读到者） |
+| 失败 | 保留上一条横幅，不影响任务列表；与 Vikunja 同周期拉取 |
 
 ## 5.1 附录：原弹窗规格（已废弃，仅留档）
 
@@ -337,11 +361,11 @@ usb 模式:   USB_AGENT
 | 阶段 | 估算 |
 | --- | --- |
 | M0.5 基础重构 | 2–3 天 |
-| M1a SD 配置 | 1.5 天 |
+| M1a 配置存储与配网 | 2.5–3.5 天 |
 | M1b 项目切换 | 1–1.5 天 |
 | M1c ntfy 横幅 | 0.5–1 天 |
 | M2 信息框 | 1–1.5 天 |
-| **T1 合计** | **≈ 6–8 天**（业余约 1.5–2 周） |
+| **T1 合计** | **≈ 7–9 天**（业余约 2 周） |
 | T1.5 PC agent | 3–4 天 |
 | T2 app 框架 | 3–5 天 |
 
@@ -349,6 +373,7 @@ usb 模式:   USB_AGENT
 
 - WebSocket 长连（T1）
 - **弹窗 / 未读徽标**（2026-12-14 决策：ntfy 只喂横幅）
+- SD 卡配置路线（2026-12-14 改为 NVS + SoftAP，代码归档不编译）
 - 弹窗滚动 / 通知历史页
 - 项目选择持久化到 NVS
 - 双板差异化固件（先单板）

@@ -34,6 +34,9 @@ void key_start(void);
 /** 取一个按键事件（非阻塞）。队列空时返回 false。 */
 bool key_next_event(key_event_t *out);
 
+/** 开机时长按 KEY 检测：连续按住 ms 毫秒返回 true，中途松开返回 false */
+bool key_boot_held(uint32_t ms);
+
 #ifdef __cplusplus
 }
 #endif

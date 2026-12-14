@@ -4,9 +4,10 @@ idf_component_register(
         "key.c"
         "fetch.c"
         "app_config.c"
-        "ini.c"
-        "settings.c"
-        "sdcard.c"
+        "config_store.c"
+        "config_json.c"
+        "provision.c"
+        "debug_serial.c"
         "keytest.c"
         "rlcd.c"
         "font.c"
@@ -31,6 +32,5 @@ idf_component_register(
         esp_event
         mbedtls
         lwip
-        sdmmc
-        fatfs
+        esp_http_server
 )

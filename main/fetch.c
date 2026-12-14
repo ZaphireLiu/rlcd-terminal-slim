@@ -15,6 +15,7 @@
 
 #include "app_config.h"
 #include "fetch.h"
+#include "net.h"
 #include "ntfy.h"
 #include "vikunja.h"
 
@@ -30,7 +31,8 @@ typedef struct {
 static QueueHandle_t s_req_queue;
 static QueueHandle_t s_res_queue;
 static bool          s_busy;        /* 只在主任务里读写 */
-static time_t        s_ntfy_since;  /* 只在网络任务里读写 */
+/* 扫描器带 8 KB 行缓冲，必须放静态区：fetch 任务栈只有 12 KB，还要跑 TLS */
+static ntfy_scan_t   s_ntfy_scan;
 
 /* 有 due date 的任务；已完成的一律不取（需求：只看未完成） */
 static void build_filter(const app_config_t *cfg, char *out, size_t len)
@@ -59,17 +61,13 @@ static void fetch_task(void *arg)
         ESP_LOGI(TAG, "fetch done: %s, %d tasks", esp_err_to_name(res.err),
                  req.dst->count);
 
-        /* Vikunja 之后顺带拉一条 ntfy；失败只影响横幅，不影响任务列表 */
-        if (res.err == ESP_OK && cfg->ntfy_topic[0]) {
-            char text[sizeof(res.banner)];
-            time_t t = 0;
-            if (ntfy_fetch_latest(cfg, s_ntfy_since, text, sizeof(text), &t) == ESP_OK &&
-                text[0]) {
-                snprintf(res.banner, sizeof(res.banner), "%s", text);
+        /* Vikunja 之后顺带拉一条 ntfy；失败只影响横幅，不影响任务列表。
+         * 时钟无效时 TTL 无法判断，按约定不显示横幅。 */
+        if (res.err == ESP_OK && cfg->ntfy_topic[0] && net_time_valid()) {
+            ntfy_scan_init(&s_ntfy_scan, time(NULL));
+            if (ntfy_fetch_latest(cfg, &s_ntfy_scan) == ESP_OK && s_ntfy_scan.best.has) {
+                snprintf(res.banner, sizeof(res.banner), "%s", s_ntfy_scan.best.text);
                 res.has_banner = true;
-                if (t > 0) {
-                    s_ntfy_since = t;
-                }
             }
         }
 

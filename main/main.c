@@ -19,10 +19,13 @@
 
 #include "app_config.h"
 #include "canvas.h"
+#include "config_store.h"
+#include "debug_serial.h"
 #include "fetch.h"
 #include "key.h"
 #include "keytest.h"
 #include "net.h"
+#include "provision.h"
 #include "rlcd.h"
 #include "ui.h"
 #include "vikunja.h"
@@ -82,9 +85,35 @@ void app_main(void)
     cv_init();
     rlcd_init();
     key_init();
-    key_start();
+
+    debug_serial_boot();
+
+    /* 开机按住 KEY(GPIO18) 3 秒：清除配置并进入配网 */
+    if (key_boot_held(50)) {
+        ui_render_message("清除配置", "继续按住 KEY 3 秒", "中途松开则取消", NULL);
+        if (key_boot_held(3000)) {
+            ui_render_message("配置已清除", "正在重启并进入配网 ...", NULL, NULL);
+            config_store_reset();
+            vTaskDelay(pdMS_TO_TICKS(800));
+            esp_restart();
+        }
+        ui_render_message("已取消", "继续使用现有配置", NULL, NULL);
+        vTaskDelay(pdMS_TO_TICKS(500));
+    }
 
     const app_config_t *cfg = app_config_get();
+
+    /* 配网判定：显式标志，或 NVS 与编译期都没有可用配置 */
+    bool need_ap = config_store_provisioning();
+    if (!need_ap && cfg->src != CFG_SRC_NVS &&
+        (cfg->wifi_ssid[0] == '\0' || cfg->vk_token[0] == '\0')) {
+        need_ap = true;
+    }
+    if (need_ap) {
+        provision_run(cfg);   /* 不返回 */
+    }
+
+    key_start();
 
     if (vk_list_init(&s_list) != ESP_OK || vk_list_init(&s_next) != ESP_OK) {
         ui_render_message("初始化失败", "内存不足，无法分配任务列表", NULL, NULL);
@@ -100,30 +129,20 @@ void app_main(void)
     s_ui.cfg    = cfg;
     s_ui.banner = s_banner;
 
-    if (cfg->wifi_ssid[0] == '\0' || cfg->vk_token[0] == '\0') {
-        ui_render_message("配置缺失",
-                          "把 main/secrets.h.example 复制为 secrets.h",
-                          "填入 WiFi 与 Vikunja token 后重新编译",
-                          "idf.py -p /dev/ttyACM0 flash monitor");
-        ESP_LOGE(TAG, "secrets.h not configured");
-        for (;;) {
-            vTaskDelay(pdMS_TO_TICKS(1000));
-        }
+    bool connected = false;
+    for (int attempt = 1; attempt <= 3 && !connected; attempt++) {
+        char line[32];
+        snprintf(line, sizeof(line), "第 %d/3 次", attempt);
+        ui_render_message("正在连接 WiFi ...", cfg->wifi_ssid, line, NULL);
+        ESP_LOGI(TAG, "wifi ssid=%s attempt %d/3", cfg->wifi_ssid, attempt);
+        connected = net_wifi_connect(cfg->wifi_ssid, cfg->wifi_pass, 30) == ESP_OK;
     }
-
-    ui_render_message("正在连接 WiFi ...", cfg->wifi_ssid, NULL, NULL);
-    ESP_LOGI(TAG, "wifi ssid=%s", cfg->wifi_ssid);
-
-    if (net_wifi_connect(cfg->wifi_ssid, cfg->wifi_pass, 30) != ESP_OK) {
-        ui_render_message("WiFi 连接失败", cfg->wifi_ssid,
-                          "检查热点是否 2.4GHz / 密码是否正确", "按 BOOT 键重试");
-        for (;;) {
-            key_event_t ev;
-            if (key_next_event(&ev) && ev.id == KEY_ID_BOOT) {
-                esp_restart();
-            }
-            vTaskDelay(pdMS_TO_TICKS(TICK_MS));
-        }
+    if (!connected) {
+        ESP_LOGE(TAG, "wifi failed 3 times, entering provisioning");
+        ui_render_message("WiFi 连接失败", "已切换配网模式",
+                          "手机连接后重新配置", NULL);
+        vTaskDelay(pdMS_TO_TICKS(1500));
+        provision_run(cfg);   /* 不返回 */
     }
 
     ui_render_message("正在同步时间 ...", net_ip_str(), NULL, NULL);
@@ -139,6 +158,7 @@ void app_main(void)
 
     int     retries       = 0;
     int64_t next_fetch_ms = now_ms();
+    int64_t time_retry_ms = now_ms() + 3600000;
     int64_t header_next_ms = now_ms() + 60000;
     bool    want_refresh  = false;
     bool    first_fetch   = true;
@@ -167,11 +187,21 @@ void app_main(void)
             next_fetch_ms = now;
         }
 
-        /* WiFi 重连后立刻补刷一次 */
+        /* WiFi 重连后立刻补刷一次；时钟无效时顺便重试 SNTP */
         if (net_take_reconnect_event()) {
             ESP_LOGI(TAG, "wifi reconnected, refresh now");
             retries       = 0;
             next_fetch_ms = now;
+            if (!net_time_valid()) {
+                net_time_retry();
+                time_retry_ms = now + 3600000;
+            }
+        }
+
+        /* 时间无效时每小时重启一次 SNTP */
+        if (!net_time_valid() && net_wifi_connected() && now >= time_retry_ms) {
+            net_time_retry();
+            time_retry_ms = now + 3600000;
         }
 
         /* 发起拉取 */

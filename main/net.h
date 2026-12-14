@@ -22,6 +22,12 @@ bool        net_take_reconnect_event(void);
 esp_err_t net_time_sync(int timeout_s);
 bool      net_time_valid(void);
 
+/** 时间无效时由主循环每小时调用：重启 SNTP（非阻塞） */
+void net_time_retry(void);
+
+/** 启动 SoftAP（配网模式），ssid/pass 由调用方生成 */
+esp_err_t net_ap_start(const char *ssid, const char *pass);
+
 #ifdef __cplusplus
 }
 #endif

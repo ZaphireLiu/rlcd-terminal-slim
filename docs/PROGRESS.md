@@ -268,6 +268,39 @@ I (9815) app: banner: 测试标题
 再发一条后复位，日志变为 `poll: 2 message(s)`、横幅更新为第二条，确认取的是最后一条，
 且 ntfy 耗时（约 4 s）不影响 Vikunja 结果。
 
+## 0.9 配置路线调整：NVS + SoftAP（2026-12-14）
+
+放弃 SD 卡配置路线，改为设备自带持久化 + 手机配网。
+
+| 模块 | 内容 |
+| --- | --- |
+| `main/config_store.c/h` | NVS 单 blob（魔数/版本/CRC）；保存成功后清 `provisioning` 标志；重置只删本 namespace |
+| `main/config_json.c/h` | 整份 JSON 校验：`version==1`、必填字段、范围/长度、未知字段报错；主机测试覆盖 |
+| `main/provision.c/h` | SoftAP `RLCD-<MAC 后 4 位>` + 随机 8 位数字密码；HTTP 页面粘贴 JSON；保存后重启 |
+| `main/app_config.c` | 加载顺序：Kconfig/secrets 默认值 → NVS 覆盖；来源标记 `CFG:NVS / CFG:CFG` |
+| `main/main.c` | 开机 KEY 3 秒重置；配网判定；WiFi 连续 3 次失败进 AP；SNTP 无效时每小时重试 |
+| `main/debug_serial.c` | 调试串口：`reset` / `ap` / `sta` / `json`（逐行粘贴），默认关闭 |
+| SNTP | 服务器数改为 3；`esp_sntp_restart()` 做小时级重试 |
+
+保留但不再编译：`sdcard.c`、`ini.c`、`settings.c`。
+
+实机验证（开发机无无线网卡，手机页面未测）：
+
+```
+I (1082) cfg: config loaded from NVS
+I (1082) cfg: source=NVS ... refresh=60s
+I (2800) cfgstore: config saved (996 bytes)
+W (1087) prov: AP ssid=RLCD-C879 pass=**** url=http://192.168.4.1
+I (1232) prov: http server ready on 192.168.4.1
+```
+
+- 串口 JSON 导入 → NVS → 重启后 `source=NVS`：通过
+- `reset` → AP 启动、HTTP server ready：通过；`sta` → 回退编译期配置：通过
+- ntfy 新格式实测（自建服务 + 临时 token）：`scanned=7 expired=3`，
+  `chosen: priority=5`，横幅为最新的高优先级消息：通过；测试时 `refresh_s=60`，
+  最终已改回 600
+- WiFi 连续失败 3 次进 AP、手机提交页面、错误 JSON 页面提示：未验证
+
 ## 1. 当前状态
 
 | 环节 | 状态 |
@@ -379,9 +412,9 @@ cd <项目目录>
 - [`ntfy-evaluation.md`](ntfy-evaluation.md)：ntfy 通知接入的方案评估、实测单次请求字节数、
   月度流量（5min Vikunja + 1min ntfy ≈ 427MB/月）、功耗换算、双板模式设计建议。
   结论已归档：**5min 轮询 + 弹窗 + 未读徽标**。
-- [`sd-config-plan.md`](sd-config-plan.md)：从 SD 卡读 `SETTINGS.INI` 的实施方案，
-  格式已定，归入路线图 M1a。
-- [`SETTINGS.INI.example`](SETTINGS.INI.example)：配置文件示例（照抄到 SD 卡根目录改名 `SETTINGS.INI`）。
+- [`sd-config-plan.md`](sd-config-plan.md)：SD 卡配置的历史方案（已归档，
+  当前实现为 NVS + SoftAP，见本文第 0.9 节）。
+- [`SETTINGS.INI.example`](SETTINGS.INI.example)：旧 INI 字段示例（已归档）。
 - [`ref/`](ref/)：板卡硬件参考资料（引脚表、顶部按键方向、电源/烧录、官方链接）。
 
 ## 7. 待办 / 可加分项

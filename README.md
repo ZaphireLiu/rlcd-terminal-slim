@@ -16,7 +16,7 @@ ESP32-S3-RLCD-4.2（微雪 4.2" 全反射屏，400x300 单色）固件：定时�
 
 ## 功能
 
-- WiFi STA 连接 + SNTP 校时（ntp.aliyun.com / cn.pool.ntp.org）
+- WiFi STA 连接 + SNTP 校时（aliyun / cn.pool / pool 三个服务器；无效时每小时重试）
 - 通过 Vikunja REST API 拉取 **所有设置了 due date 的任务**（含逾期），
   服务端 `sort_by=due_date&order_by=asc`，客户端再按 epoch 排序兜底
 - 界面：表头（今日日期/星期）、9 行任务、底部（任务总数、页码、更新时间、IP）
@@ -27,8 +27,10 @@ ESP32-S3-RLCD-4.2（微雪 4.2" 全反射屏，400x300 单色）固件：定时�
 - 刷新后任务变少导致当前页越界时，停在新的最后一页（不会跳回第一页）
 - 隐藏已完成时，filter 会追加 `&& done = false`，响应体从 62KB 降到 12KB
 - HTTP 失败时保留旧画面并在底部显示错误
-- 可选 ntfy 横幅：每 5 min 顺带拉一条消息，显示在列表与底栏之间（不做弹窗）
-- 底栏显示配置来源：`CFG:SD`（读到了 SETTINGS.INI）/ `CFG:CFG`（编译期默认）
+- 可选 ntfy 横幅：最近 24h 内按 priority/时间选一条，显示在列表与底栏之间（不做弹窗）
+- 配置存 NVS：首次开机进 SoftAP（`RLCD-xxxx`），手机打开 `192.168.4.1` 粘贴 JSON；
+  开机按住 KEY 3 秒可清除配置重新配网
+- 底栏显示配置来源：`CFG:NVS`（配网写入）/ `CFG:CFG`（编译期默认）
 - 单色点阵字体：ASCII + GB2312（7500 字形，16px em / 字格 22px，由 `tools/genfont.py` 生成）
 
 ## 构建
@@ -47,8 +49,29 @@ idf.py -p /dev/ttyACM0 flash monitor
 首次编译必须改：`idf.py menuconfig` → *Vikunja Todo Display* → *Vikunja server base URL*，
 或直接改 `sdkconfig.defaults` 里的 `CONFIG_APP_VIKUNJA_URL`。
 
-同一个菜单里还能调 filter 表达式和刷新间隔；ntfy 横幅的地址/主题也可在这里填，
-作为没有 SD 卡时的编译期兜底（SD 卡里的 `SETTINGS.INI` 优先）。
+同一个菜单里还能调 filter 表达式和刷新间隔；ntfy 的地址/主题也可在这里填，
+作为没有配网时的编译期兜底（NVS 里的配置优先）。
+
+如果没有在 `secrets.h` 里填 WiFi/token，首次开机会进入配网 AP；也可以开机按住
+KEY(GPIO18) 3 秒清除已保存的配置。配网提交的 JSON 形如：
+
+```json
+{
+  "version": 1,
+  "wifi_ssid": "your-ssid",
+  "wifi_pass": "your-password",
+  "vk_url": "https://vikunja.example.com",
+  "vk_token": "tk_xxx",
+  "vk_filter": "due_date > 1970-01-02",
+  "refresh_s": 600,
+  "projects": [{"id": 42, "name": "工作"}],
+  "ntfy_url": "https://ntfy.example.com",
+  "ntfy_topic": "my-topic",
+  "ntfy_token": "tk_ntfy"
+}
+```
+
+必填：`version`、`wifi_ssid`、`wifi_pass`、`vk_url`、`vk_token`；其余可省略。
 
 ### 按键测试模式
 
@@ -79,8 +102,8 @@ idf.py -p /dev/ttyACM0 flash monitor
 - `docs/PLAN_T1Scope.md`：T1 通知方案的决策对照表（已定：横幅，不做弹窗）
 - `docs/PROGRESS.md`：开发进度、踩坑、验证记录
 - `docs/ntfy-evaluation.md`：ntfy 通知接入的实测数据与取舍依据（结论已归档）
-- `docs/sd-config-plan.md`：SD 卡读配置（`SETTINGS.INI`）的实施方案
-- `docs/SETTINGS.INI.example`：配置文件示例
+- `docs/sd-config-plan.md`：SD 卡配置方案（已归档，改用 NVS + SoftAP）
+- `docs/SETTINGS.INI.example`：旧 INI 示例（已归档）
 - `docs/ui-preview.png`：界面预览
 - `docs/ref/`：硬件参考资料（引脚表、按键方向、电源/烧录、官方链接）
 
@@ -92,9 +115,11 @@ main/
   key.c             非阻塞按键事件（短按/长按，两个键独立计时）
   fetch.c           网络任务：HTTPS 拉取后把结果投递给主循环
   app_config.c      配置抽象（M0.5 只有 Kconfig + secrets.h 来源）
-  ini.c             INI 解析（SD 卡的 SETTINGS.INI，M1a）
-  settings.c        INI 字段映射与校验（M1a）
-  sdcard.c          1-bit SDMMC 挂载 / 读文本 / 卸载（M1a）
+  config_store.c    NVS 配置读写（魔数/版本/CRC）
+  config_json.c     配网 JSON 校验（主机可测）
+  provision.c       SoftAP + HTTP 配置页
+  debug_serial.c    调试串口入口（默认关闭）
+  ini.c / settings.c / sdcard.c   SD 方案归档，不参与编译
   keytest.c         按键测试模式（Kconfig 切换，屏幕实时显示电平/抖动）
   rlcd.c            ST7305 驱动（SPI + 1bpp 竖排块格式转换）
   canvas.c          1bpp 画布、点线矩形、UTF-8 文本绘制

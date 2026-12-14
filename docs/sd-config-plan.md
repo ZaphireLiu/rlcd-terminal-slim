@@ -1,7 +1,7 @@
 # SD 卡读配置 · 实施方案
 
-> 状态：**已实现，无卡回退已实机验证**（归入路线图 **M1a**，见 [`PLAN_Roadmap.md`](PLAN_Roadmap.md)）；
-> 插卡后的生效路径待验证。
+> 状态：**已归档（2026-12-14）**。配置改为 **NVS + SoftAP 配网**（见路线图 M1a），
+> `sdcard.c` / `ini.c` / `settings.c` 保留但不再编译；本文仅作历史参考。
 > 当前固件仍是编译期配置：`Kconfig` + `main/secrets.h`。
 > 目标：把**配置与代码分离**——改 WiFi / token / 项目列表 / 刷新间隔不用重新编译，
 > 拔卡插电脑改文本即可。`SETTINGS.INI` 的完整示例见 [`SETTINGS.INI.example`](SETTINGS.INI.example)。

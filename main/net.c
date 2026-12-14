@@ -17,6 +17,9 @@ static const char *TAG = "net";
 #define BIT_FAILED    BIT1
 
 static EventGroupHandle_t s_eg;
+static bool               s_wifi_inited;
+static bool               s_wifi_started;
+static bool               s_sntp_inited;
 static bool               s_connected;
 static volatile bool      s_reconnect_evt;
 static char               s_ip[20] = "0.0.0.0";
@@ -40,13 +43,19 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     }
 }
 
-esp_err_t net_wifi_connect(const char *ssid, const char *password, int timeout_s)
+static esp_err_t wifi_init_once(void)
 {
+    if (s_wifi_inited) {
+        return ESP_OK;
+    }
     s_eg = xEventGroupCreate();
     ESP_RETURN_ON_FALSE(s_eg, ESP_ERR_NO_MEM, TAG, "no mem");
 
     ESP_ERROR_CHECK(esp_netif_init());
-    ESP_ERROR_CHECK(esp_event_loop_create_default());
+    esp_err_t err = esp_event_loop_create_default();
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+        return err;
+    }
     esp_netif_create_default_wifi_sta();
 
     wifi_init_config_t init_cfg = WIFI_INIT_CONFIG_DEFAULT();
@@ -55,6 +64,16 @@ esp_err_t net_wifi_connect(const char *ssid, const char *password, int timeout_s
                                                         wifi_event, NULL, NULL));
     ESP_ERROR_CHECK(esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP,
                                                         wifi_event, NULL, NULL));
+    s_wifi_inited = true;
+    return ESP_OK;
+}
+
+esp_err_t net_wifi_connect(const char *ssid, const char *password, int timeout_s)
+{
+    esp_err_t err = wifi_init_once();
+    if (err != ESP_OK) {
+        return err;
+    }
 
     wifi_config_t cfg = { 0 };
     strlcpy((char *)cfg.sta.ssid, ssid, sizeof(cfg.sta.ssid));
@@ -63,9 +82,19 @@ esp_err_t net_wifi_connect(const char *ssid, const char *password, int timeout_s
 
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
-    ESP_ERROR_CHECK(esp_wifi_start());
 
+    xEventGroupClearBits(s_eg, BIT_CONNECTED);
     ESP_LOGI(TAG, "connecting to '%s' ...", ssid);
+    if (!s_wifi_started) {
+        ESP_ERROR_CHECK(esp_wifi_start());   /* STA_START 事件里会自动 connect */
+        s_wifi_started = true;
+    } else {
+        const esp_err_t e = esp_wifi_connect();
+        if (e != ESP_OK && e != ESP_ERR_WIFI_CONN) {
+            return e;
+        }
+    }
+
     EventBits_t bits = xEventGroupWaitBits(s_eg, BIT_CONNECTED | BIT_FAILED, pdFALSE, pdFALSE,
                                            pdMS_TO_TICKS(timeout_s * 1000));
     if (bits & BIT_CONNECTED) {
@@ -73,6 +102,31 @@ esp_err_t net_wifi_connect(const char *ssid, const char *password, int timeout_s
     }
     ESP_LOGE(TAG, "connect timeout");
     return ESP_ERR_TIMEOUT;
+}
+
+esp_err_t net_ap_start(const char *ssid, const char *pass)
+{
+    esp_err_t err = wifi_init_once();
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    esp_netif_create_default_wifi_ap();
+
+    esp_wifi_stop();
+    wifi_config_t cfg = { 0 };
+    strlcpy((char *)cfg.ap.ssid, ssid, sizeof(cfg.ap.ssid));
+    strlcpy((char *)cfg.ap.password, pass, sizeof(cfg.ap.password));
+    cfg.ap.ssid_len       = (uint8_t)strlen(ssid);
+    cfg.ap.channel        = 1;
+    cfg.ap.max_connection = 2;
+    cfg.ap.authmode       = WIFI_AUTH_WPA2_PSK;
+
+    ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_AP), TAG, "set ap mode");
+    ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_AP, &cfg), TAG, "set ap config");
+    ESP_RETURN_ON_ERROR(esp_wifi_start(), TAG, "start ap");
+    ESP_LOGI(TAG, "softap started: %s", ssid);
+    return ESP_OK;
 }
 
 bool net_wifi_connected(void)
@@ -99,14 +153,33 @@ void net_time_sync_cb(struct timeval *tv)
     ESP_LOGI(TAG, "sntp synced");
 }
 
-esp_err_t net_time_sync(int timeout_s)
+static void sntp_start(void)
 {
+    if (s_sntp_inited) {
+        return;
+    }
     esp_sntp_setoperatingmode(SNTP_OPMODE_POLL);
     esp_sntp_setservername(0, "ntp.aliyun.com");
     esp_sntp_setservername(1, "cn.pool.ntp.org");
     esp_sntp_setservername(2, "pool.ntp.org");
     sntp_set_time_sync_notification_cb(net_time_sync_cb);
     esp_sntp_init();
+    s_sntp_inited = true;
+}
+
+void net_time_retry(void)
+{
+    if (!s_sntp_inited) {
+        sntp_start();
+        return;
+    }
+    ESP_LOGW(TAG, "sntp retry");
+    esp_sntp_restart();
+}
+
+esp_err_t net_time_sync(int timeout_s)
+{
+    sntp_start();
 
     for (int i = 0; i < timeout_s * 5; i++) {
         time_t now = 0;

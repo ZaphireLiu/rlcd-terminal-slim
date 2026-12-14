@@ -1,14 +1,15 @@
 /*
- * ntfy NDJSON 解析的主机测试（需要 ESP-IDF 自带的 cJSON）。
+ * ntfy 24h 窗口 + 候选选择的主机测试。
  * 运行：tools/hosttest/run.sh
  */
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 
-#include "ntfy.h"
+#include "ntfy_parse.h"
 
 static int g_fail;
+static ntfy_scan_t S;
 
 static void expect(int cond, const char *what, const char *detail)
 {
@@ -38,99 +39,202 @@ static int utf8_valid(const char *s)
     return 1;
 }
 
-static void test_last_message(void)
+static void feed(const char *text)
 {
-    char buf[] =
-        "{\"id\":\"a\",\"event\":\"open\",\"time\":100}\n"
-        "{\"id\":\"b\",\"event\":\"keepalive\",\"time\":200}\n"
-        "{\"id\":\"c\",\"event\":\"message\",\"time\":300,\"title\":\"第一条\",\"message\":\"正文一\"}\n"
-        "{\"id\":\"d\",\"event\":\"message\",\"time\":400,\"title\":\"第二条\",\"message\":\"正文二\"}\n";
-    char out[128];
-    time_t t = 0;
-
-    const int n = ntfy_parse_latest(buf, out, sizeof(out), &t);
-    expect(n == 2, "只统计 message 事件", NULL);
-    expect(strcmp(out, "第二条") == 0, "取最后一条", out);
-    expect(t == (time_t)400, "last_time 跟随最后一条", NULL);
+    ntfy_scan_feed(&S, text, strlen(text));
 }
 
-static void test_fallback_to_message(void)
+static void finish(void)
 {
-    char buf[] =
-        "{\"event\":\"message\",\"time\":10,\"message\":\"没有标题的第一行\\n第二行\"}\n";
-    char out[128];
-    time_t t = 0;
-    expect(ntfy_parse_latest(buf, out, sizeof(out), &t) == 1, "无标题仍算一条", NULL);
-    expect(strcmp(out, "没有标题的第一行") == 0, "正文只取第一行", out);
-
-    char buf2[] =
-        "{\"event\":\"message\",\"time\":11,\"title\":\"\",\"message\":\"  空标题用正文\"}\n";
-    expect(ntfy_parse_latest(buf2, out, sizeof(out), &t) == 1, "空标题算一条", NULL);
-    expect(strcmp(out, "  空标题用正文") == 0, "空标题回退正文", out);
+    ntfy_scan_flush(&S);
 }
 
-static void test_bad_and_empty(void)
+static void test_metadata_basic(void)
 {
-    char buf[] =
-        "not json\n"
-        "{\"event\":\"message\",\"time\":5,\"title\":\"好的一条\"}\n"
-        "{broken\n"
-        "\n";
-    char out[128];
-    time_t t = 123;
-    expect(ntfy_parse_latest(buf, out, sizeof(out), &t) == 1, "坏行跳过", NULL);
-    expect(strcmp(out, "好的一条") == 0, "坏行不影响结果", out);
-    expect(t == (time_t)5, "last_time 更新", NULL);
-
-    char none[] =
-        "{\"event\":\"open\",\"time\":1}\n{\"event\":\"keepalive\",\"time\":2}\n";
-    out[0] = 'x';
-    t = 99;
-    expect(ntfy_parse_latest(none, out, sizeof(out), &t) == 0, "没有消息返回 0", NULL);
-    expect(out[0] == '\0', "没有消息时输出为空", out);
-    expect(t == (time_t)99, "没有消息时 last_time 不变", NULL);
+    ntfy_scan_init(&S, 1200);
+    feed("{\"event\":\"message\",\"time\":1000,\"priority\":4,\"title\":\"T\","
+         "\"message\":\"{\\\"version\\\":1,\\\"ttl\\\":300,\\\"msg\\\":\\\"构建完成\\\"}\"}\n");
+    finish();
+    expect(S.best.has, "元数据消息应入选", NULL);
+    expect(S.best.priority == 4, "priority 取顶层字段", NULL);
+    expect(strcmp(S.best.text, "构建完成") == 0, "取 msg", S.best.text);
 }
 
-static void test_crlf_and_no_trailing_nl(void)
+static void test_ranking(void)
 {
-    char buf[] =
-        "{\"event\":\"message\",\"time\":7,\"title\":\"A\"}\r\n"
-        "{\"event\":\"message\",\"time\":8,\"title\":\"B\"}";
-    char out[128];
-    time_t t = 0;
-    expect(ntfy_parse_latest(buf, out, sizeof(out), &t) == 2, "CRLF 与无结尾换行", NULL);
-    expect(strcmp(out, "B") == 0, "CRLF 不影响取值", out);
+    ntfy_scan_init(&S, 2000);
+    feed("{\"event\":\"message\",\"time\":1900,\"message\":\"late-low\"}\n");
+    feed("{\"event\":\"message\",\"time\":1500,\"priority\":5,"
+         "\"message\":\"{\\\"version\\\":1,\\\"ttl\\\":600,\\\"msg\\\":\\\"high-old\\\"}\"}\n");
+    feed("{\"event\":\"message\",\"time\":1800,\"priority\":5,"
+         "\"message\":\"{\\\"version\\\":1,\\\"ttl\\\":600,\\\"msg\\\":\\\"high-new\\\"}\"}\n");
+    finish();
+    expect(strcmp(S.best.text, "high-new") == 0, "priority 优先、其次最新", S.best.text);
+
+    /* 同 priority、同 time：先读到者优先 */
+    ntfy_scan_init(&S, 2000);
+    feed("{\"event\":\"message\",\"time\":1990,\"priority\":4,\"message\":\"first\"}\n");
+    feed("{\"event\":\"message\",\"time\":1990,\"priority\":4,\"message\":\"second\"}\n");
+    finish();
+    expect(strcmp(S.best.text, "first") == 0, "同分同秒取先读到", S.best.text);
 }
 
-static void test_truncation(void)
+static void test_ttl_rules(void)
 {
-    char buf[] =
-        "{\"event\":\"message\",\"time\":9,"
-        "\"title\":\"一二三四五六七八九十一二三四五六七八九十\"}\n";
-    char out[16];
-    time_t t = 0;
-    expect(ntfy_parse_latest(buf, out, sizeof(out), &t) == 1, "超长标题也能解析", NULL);
-    expect(strlen(out) <= sizeof(out) - 1, "标题长度受限", NULL);
-    expect(utf8_valid(out), "标题没有半个汉字", out);
+    /* 缺 ttl → 不显示 */
+    ntfy_scan_init(&S, 1200);
+    feed("{\"event\":\"message\",\"time\":1000,\"title\":\"t\","
+         "\"message\":\"{\\\"version\\\":1,\\\"msg\\\":\\\"x\\\"}\"}\n");
+    finish();
+    expect(!S.best.has && S.rejected == 1, "缺 ttl 不显示", NULL);
+
+    /* ttl 为 0 / 越界 → 不显示 */
+    ntfy_scan_init(&S, 1200);
+    feed("{\"event\":\"message\",\"time\":1000,\"title\":\"t\","
+         "\"message\":\"{\\\"version\\\":1,\\\"ttl\\\":0,\\\"msg\\\":\\\"x\\\"}\"}\n");
+    finish();
+    expect(!S.best.has, "ttl=0 不显示", NULL);
+
+    ntfy_scan_init(&S, 1200);
+    feed("{\"event\":\"message\",\"time\":1000,\"title\":\"t\","
+         "\"message\":\"{\\\"version\\\":1,\\\"ttl\\\":86401,\\\"msg\\\":\\\"x\\\"}\"}\n");
+    finish();
+    expect(!S.best.has, "ttl>24h 不显示", NULL);
+
+    /* ttl 类型错 → fallback 到 title */
+    ntfy_scan_init(&S, 1200);
+    feed("{\"event\":\"message\",\"time\":1000,\"title\":\"标题\",\"priority\":4,"
+         "\"message\":\"{\\\"version\\\":1,\\\"ttl\\\":\\\"300\\\",\\\"msg\\\":\\\"x\\\"}\"}\n");
+    finish();
+    expect(S.best.has && strcmp(S.best.text, "标题") == 0, "ttl 类型错走 fallback", NULL);
+    expect(S.best.priority == 3, "fallback 强制 priority=3", NULL);
 }
 
-static void test_invalid_args(void)
+static void test_version_and_msg(void)
 {
-    char out[8];
-    expect(ntfy_parse_latest(NULL, out, sizeof(out), NULL) == -1, "ndjson=NULL", NULL);
-    char buf[] = "{}";
-    expect(ntfy_parse_latest(buf, NULL, 8, NULL) == -1, "out=NULL", NULL);
-    expect(ntfy_parse_latest(buf, out, 0, NULL) == -1, "out_len=0", NULL);
+    /* 版本不对 → fallback title */
+    ntfy_scan_init(&S, 1200);
+    feed("{\"event\":\"message\",\"time\":1000,\"title\":\"旧版\","
+         "\"message\":\"{\\\"version\\\":2,\\\"ttl\\\":300,\\\"msg\\\":\\\"x\\\"}\"}\n");
+    finish();
+    expect(S.best.has && strcmp(S.best.text, "旧版") == 0, "版本不支持走 fallback", NULL);
+
+    /* 版本不对且无 title → 跳过（不要把 JSON 原文上屏） */
+    ntfy_scan_init(&S, 1200);
+    feed("{\"event\":\"message\",\"time\":1000,"
+         "\"message\":\"{\\\"version\\\":2,\\\"ttl\\\":300,\\\"msg\\\":\\\"x\\\"}\"}\n");
+    finish();
+    expect(!S.best.has, "元数据不可用且无 title 时跳过", NULL);
+
+    /* msg 缺失但 title 有值 → fallback */
+    ntfy_scan_init(&S, 1200);
+    feed("{\"event\":\"message\",\"time\":1000,\"title\":\"只有标题\","
+         "\"message\":\"{\\\"version\\\":1,\\\"ttl\\\":300}\"}\n");
+    finish();
+    expect(S.best.has && strcmp(S.best.text, "只有标题") == 0, "msg 缺失走 fallback", NULL);
+
+    /* msg 为空且无 title → 跳过 */
+    ntfy_scan_init(&S, 1200);
+    feed("{\"event\":\"message\",\"time\":1000,"
+         "\"message\":\"{\\\"version\\\":1,\\\"ttl\\\":300,\\\"msg\\\":\\\"\\\"}\"}\n");
+    finish();
+    expect(!S.best.has, "msg 空且无 title 跳过", NULL);
+}
+
+static void test_priority_clamp_and_type(void)
+{
+    ntfy_scan_init(&S, 1200);
+    feed("{\"event\":\"message\",\"time\":1000,\"priority\":0,"
+         "\"message\":\"{\\\"version\\\":1,\\\"ttl\\\":300,\\\"msg\\\":\\\"p0\\\"}\"}\n");
+    finish();
+    expect(S.best.has && S.best.priority == 1, "priority 0 夹到 1", NULL);
+
+    ntfy_scan_init(&S, 1200);
+    feed("{\"event\":\"message\",\"time\":1000,\"priority\":99,"
+         "\"message\":\"{\\\"version\\\":1,\\\"ttl\\\":300,\\\"msg\\\":\\\"p99\\\"}\"}\n");
+    finish();
+    expect(S.best.has && S.best.priority == 5, "priority 99 夹到 5", NULL);
+
+    ntfy_scan_init(&S, 1200);
+    feed("{\"event\":\"message\",\"time\":1000,\"priority\":\"high\",\"title\":\"fb\","
+         "\"message\":\"{\\\"version\\\":1,\\\"ttl\\\":300,\\\"msg\\\":\\\"x\\\"}\"}\n");
+    finish();
+    expect(S.best.has && S.best.priority == 3 && strcmp(S.best.text, "fb") == 0,
+           "priority 类型错走 fallback", NULL);
+}
+
+static void test_expiry(void)
+{
+    /* msg time+ttl 已经早于 now → 剔除 */
+    ntfy_scan_init(&S, 2000);
+    feed("{\"event\":\"message\",\"time\":1000,"
+         "\"message\":\"{\\\"version\\\":1,\\\"ttl\\\":300,\\\"msg\\\":\\\"old\\\"}\"}\n");
+    finish();
+    expect(!S.best.has && S.expired == 1, "过期消息剔除", NULL);
+
+    /* fallback 的 450s 窗口 */
+    ntfy_scan_init(&S, 2000);
+    feed("{\"event\":\"message\",\"time\":1600,\"message\":\"fb-ok\"}\n");  /* 2050 */
+    finish();
+    expect(S.best.has, "fallback 450s 内有效", NULL);
+
+    ntfy_scan_init(&S, 2000);
+    feed("{\"event\":\"message\",\"time\":1500,\"message\":\"fb-old\"}\n"); /* 1950 */
+    finish();
+    expect(!S.best.has && S.expired == 1, "fallback 超过 450s 剔除", NULL);
+}
+
+static void test_text_cleanup(void)
+{
+    /* 换行压成空格 */
+    ntfy_scan_init(&S, 2000);
+    feed("{\"event\":\"message\",\"time\":1990,\"message\":\"line1\\nline2\"}\n");
+    finish();
+    expect(S.best.has && strcmp(S.best.text, "line1 line2") == 0, "换行压成空格", S.best.text);
+
+    /* UTF-8 截断不出半个汉字 */
+    char line[4096];
+    char cjk[400];
+    for (int i = 0; i < 100; i++) {
+        memcpy(cjk + i * 3, "汉", 3);
+    }
+    cjk[300] = '\0';
+    snprintf(line, sizeof(line),
+             "{\"event\":\"message\",\"time\":1990,\"message\":\"%s\"}\n", cjk);
+    ntfy_scan_init(&S, 2000);
+    feed(line);
+    finish();
+    expect(S.best.has && strlen(S.best.text) <= 127, "文本长度受限", NULL);
+    expect(utf8_valid(S.best.text), "没有半个汉字", S.best.text);
+}
+
+static void test_events_and_chunks(void)
+{
+    ntfy_scan_init(&S, 2000);
+    feed("{\"event\":\"open\",\"time\":1000}\n");
+    feed("{\"event\":\"keepalive\",\"time\":1001}\n");
+    feed("{\"event\":\"message\",\"time\":1990,\"mess");
+    feed("age\":\"chunked\"}\n");
+    finish();
+    expect(S.best.has && strcmp(S.best.text, "chunked") == 0, "过滤事件、跨块解析", NULL);
+
+    /* 无结尾换行也能处理 */
+    ntfy_scan_init(&S, 2000);
+    feed("{\"event\":\"message\",\"time\":1990,\"message\":\"no-newline\"}");
+    finish();
+    expect(S.best.has && strcmp(S.best.text, "no-newline") == 0, "flush 末尾行", NULL);
 }
 
 int main(void)
 {
-    test_last_message();
-    test_fallback_to_message();
-    test_bad_and_empty();
-    test_crlf_and_no_trailing_nl();
-    test_truncation();
-    test_invalid_args();
+    test_metadata_basic();
+    test_ranking();
+    test_ttl_rules();
+    test_version_and_msg();
+    test_priority_clamp_and_type();
+    test_expiry();
+    test_text_cleanup();
+    test_events_and_chunks();
 
     if (g_fail) {
         printf("ntfy_test: %d 项失败\n", g_fail);

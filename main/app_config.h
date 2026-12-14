@@ -9,7 +9,7 @@ extern "C" {
 
 typedef enum {
     CFG_SRC_KCONFIG = 0,   /* 默认：Kconfig + main/secrets.h */
-    CFG_SRC_SD,            /* SD 卡上的 SETTINGS.INI */
+    CFG_SRC_NVS,           /* 配网写入 NVS 的配置 */
 } cfg_src_t;
 
 typedef enum {

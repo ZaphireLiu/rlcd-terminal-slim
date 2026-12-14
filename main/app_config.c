@@ -11,8 +11,9 @@
 #include "esp_log.h"
 
 #include "app_config.h"
-#include "sdcard.h"
-#include "settings.h"
+#include "nvs.h"
+
+#include "config_store.h"
 
 #if __has_include("secrets.h")
 #include "secrets.h"
@@ -30,9 +31,6 @@
 #ifndef APP_NTFY_TOKEN
 #define APP_NTFY_TOKEN ""
 #endif
-
-#define SETTINGS_PATH       SDCARD_MOUNT_POINT "/SETTINGS.INI"
-#define SETTINGS_MAX_BYTES  4096
 
 static app_config_t s_cfg;
 static bool         s_loaded;
@@ -75,33 +73,23 @@ static void load_defaults(void)
     snprintf(s_cfg.ntfy_token, sizeof(s_cfg.ntfy_token), "%s", APP_NTFY_TOKEN);
 }
 
-static void load_from_sd(void)
+static void load_from_nvs(void)
 {
-    static char buf[SETTINGS_MAX_BYTES];
-    size_t len = 0;
-    settings_stats_t st = { 0 };
-
-    if (sdcard_mount() != ESP_OK) {
-        return;
+    bool found = false;
+    const esp_err_t err = config_store_load(&s_cfg, &found);
+    if (found) {
+        s_cfg.src = CFG_SRC_NVS;
+        ESP_LOGI(TAG, "config loaded from NVS");
+    } else if (err != ESP_ERR_NVS_NOT_FOUND) {
+        ESP_LOGW(TAG, "NVS config unusable: %s", esp_err_to_name(err));
     }
-
-    esp_err_t err = sdcard_read_text(SETTINGS_PATH, buf, sizeof(buf), &len);
-    if (err == ESP_OK) {
-        settings_apply_text(&s_cfg, buf, len, &st);
-        if (st.applied > 0) {
-            s_cfg.src = CFG_SRC_SD;
-        }
-        ESP_LOGI(TAG, "SETTINGS.INI: %d 项生效, %d 项非法, %d 个未知 key",
-                 st.applied, st.invalid, st.unknown);
-    }
-    sdcard_unmount();
 }
 
 static void log_summary(void)
 {
     char token[16];
     ESP_LOGI(TAG, "source=%s link=%s ssid=%s",
-             s_cfg.src == CFG_SRC_SD ? "SD" : "KCONFIG",
+             s_cfg.src == CFG_SRC_NVS ? "NVS" : "COMPILED",
              s_cfg.link == CFG_LINK_USB ? "usb" : "wifi", s_cfg.wifi_ssid);
     ESP_LOGI(TAG, "url=%s token=%s refresh=%ds filter='%s'",
              s_cfg.vk_url, mask(s_cfg.vk_token, token, sizeof(token)),
@@ -117,7 +105,7 @@ const app_config_t *app_config_get(void)
     }
 
     load_defaults();
-    load_from_sd();
+    load_from_nvs();
     log_summary();
 
     s_loaded = true;

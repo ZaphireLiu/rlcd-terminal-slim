@@ -35,6 +35,11 @@ if [ -f "$CJSON_DIR/cJSON.c" ] && [ -f build/config/sdkconfig.h ]; then
         tools/hosttest/ntfy_test.c main/ntfy_parse.c "$OUT/cJSON.o" \
         -lm -o "$OUT/ntfy_test"
     "$OUT/ntfy_test"
+
+    "$CC" "${CFLAGS[@]}" -I "$CJSON_DIR" -I "$IDF_PATH/components/esp_common/include" -I build/config \
+        tools/hosttest/config_json_test.c main/config_json.c "$OUT/cJSON.o" \
+        -lm -o "$OUT/config_json_test"
+    "$OUT/config_json_test"
 else
     echo "skip vikunja_parse_test: 需要 cJSON 源文件与 build/config/sdkconfig.h（先跑一次 idf.py build）"
 fi

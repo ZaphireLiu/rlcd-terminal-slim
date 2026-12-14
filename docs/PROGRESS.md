@@ -89,7 +89,7 @@ WiFi、SNTP、HTTPS（含 Let's Encrypt 证书链校验）、Vikunja 拉取全�
 
 - [x] 开机顺序（串口）：`ST7305 ready` → `got ip` → `sntp synced` → `fetch start/done` → `next refresh in 600s`
 - [x] 首次拉取成功：4 条（`done = false` + 有 due date）
-- [ ] 600 s 周期按时触发（第二次刷新，见 0.6；验证中）
+- [x] 600 s 周期按时触发：实测间隔 600.05 s（见 0.6）
 - [ ] 屏幕视觉：列表 / 表头 / 底栏是否与重构前一致（远程看不到屏）
 - [ ] 长按 BOOT：出现「正在刷新 ...」，约 6 s 后回列表且数据已更新
 - [ ] **长按刷新期间短按 BOOT：立即翻页，刷新完成后仍停在翻页后的页**
@@ -160,13 +160,24 @@ I (11053) app: refreshed: 4 tasks
 I (11079) app: next refresh in 600s (retries=0)
 ```
 
+第二轮抓取跑到约 609 s，抓到第二次刷新：
+
+```
+I (5585)   app: next refresh in 600s (retries=0)
+I (605639) fetch: fetch start
+I (608841) fetch: fetch done: ESP_OK, 4 tasks
+I (608967) app: next refresh in 600s (retries=0)
+```
+
 观察：
 
-- 首次拉取耗时 **8.6 s**（2.4 s → 11.0 s），比旧固件记录的 4–6 s 长；
-  首次请求包含完整 TLS 握手，属于一次性成本，后续周期刷新再观察。
-- `sntp synced` 出现在 `fetch start` 之后（晚约 0.9 s）：首次拉取的 `updated_at`
+- 周期实测 **600.05 s**（5.585 s 排程 → 605.639 s 发起），偏差来自 100 ms tick，
+  符合设计；第二次之后仍排 600 s。
+- 稳态拉取 **3.2 s**（605.6 → 608.8）；这一轮首次拉取是 3.1 s，
+  上一轮同固件首次是 8.6 s → 耗时波动在网络/服务端，不是这次重构引入的。
+- `sntp synced` 出现在 `fetch start` 之后（晚 0.9–1.9 s）：首次拉取的 `updated_at`
   可能早于校时完成，底栏时间靠 `time_ok` 兜底。
-- 复位后 70 s 内无 assert / 重启 / 重复 `fetch start`。
+- 连续运行 10 分钟：无 assert / 重启 / 重复 `fetch start`。
 
 ## 1. 当前状态
 

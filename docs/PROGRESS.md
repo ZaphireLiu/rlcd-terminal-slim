@@ -4,7 +4,7 @@
 > 按 due date 升序显示所有设置了 due date 的任务。
 > 截止：北京时间 2026-10-29 08:45
 
-最后更新：**2026-10-29 08:50（CST）**
+最后更新：**2026-12-14（文档整理；功能记录截至 2026-10-29）**
 
 ![界面预览](ui-preview.png)
 
@@ -46,12 +46,20 @@ WiFi、SNTP、HTTPS（含 Let's Encrypt 证书链校验）、Vikunja 拉取全�
 
 失败路径是用「把 filter 改成非法的 `due_date > 0`，故意 400」验证的，验证完已还原。
 
+## 0.2 后续改动（2026-12-14 整理）
+
+| 改动 | 内容 |
+| --- | --- |
+| 项目更名 | `rlcd-board` → `rlcd-terminal-slim`（CMake 工程名、README、本文） |
+| Vikunja 接口 | 任务接口 v1 → v2：`/api/v2/tasks`，解析 `{items,total_pages}` 分页信封，仍兼容 v1 裸数组；编译通过 |
+| 路线图 | `roadmap.md` 与 `PLAN_RoadmapAI.md` 合并为 [`PLAN_Roadmap.md`](PLAN_Roadmap.md)，作为唯一事实来源 |
+
 ## 1. 当前状态
 
 | 环节 | 状态 |
 | --- | --- |
 | ESP-IDF v5.5.5 工具链 | ✅ 已装（`~/esp/esp-idf`，`~/.espressif` 3.9GB） |
-| 固件编译 | ✅ 通过，`build/rlcd-board.bin` 1.4MB（8MB app 分区用 17%） |
+| 固件编译 | ✅ 通过，`build/rlcd-terminal-slim.bin` 1.4MB（8MB app 分区用 17%） |
 | 烧录 + 启动 | ✅ `/dev/ttyACM0` 烧录成功，串口日志正常，PSRAM 8MB 识别成功 |
 | ST7305 初始化 | ✅ 串口打出 `rlcd: ST7305 ready, 400x300`，初始化序列与官方逐字节一致 |
 | 上屏显示效果 | ⏳ **待你肉眼确认**（远程无法看到屏幕；用的是官方同款驱动+映射） |
@@ -104,7 +112,7 @@ WiFi、SNTP、HTTPS（含 Let's Encrypt 证书链校验）、Vikunja 拉取全�
 | 像素映射 | C 程序对全部 120000 个 (x,y) 同时跑官方公式和本项目公式 | 0 处不一致 |
 | ISO8601 解析 | 单独编译 `parse_iso8601` 与 Python `datetime.fromisoformat` 对比 4 组样例 | 秒级完全一致 |
 | 字体渲染 | `tools/preview.py` 把生成的位图还原成 PNG，并逐字形打 ASCII 点阵核对 | 中英文完整（含 g/p/y 下伸部），无错位 |
-| Vikunja 接口 | curl 打 `/api/v1/tasks`，验证 filter/排序/token | 200，49 条 |
+| Vikunja 接口 | curl 打 `/api/v1/tasks`（切 v2 之前），验证 filter/排序/token | 200，49 条 |
 | TLS 根证书 | 检查服务器证书链（YE1 ← Root YE ← ISRG Root X2 ← X1），并在 IDF `cacrt_all.pem` 中检索 | 含 ISRG Root X2，理论可通过校验 |
 | 固件启动 | 串口抓日志 | PSRAM 8MB OK、ST7305 ready、无 assert/重启 |
 
@@ -114,7 +122,7 @@ WiFi、SNTP、HTTPS（含 Let's Encrypt 证书链校验）、Vikunja 拉取全�
 
 1. 连 WiFi → 拿 IP → SNTP 校时（约 2s）
 2. 拉 `due_date` 存在的任务（约 4s），按 due date 升序显示
-3. 每 300 秒刷新；**BOOT 短按翻页、长按 ≥0.8s 立即刷新**
+3. 每 600 秒刷新；**BOOT 短按翻页、长按 ≥0.8s 立即刷新**
 4. 已完成的任务默认不显示（`CONFIG_APP_HIDE_DONE=y`）；想看全部就改成 `n` 重新编译
 
 如果改完配置要重烧：
@@ -141,7 +149,8 @@ cd <项目目录>
 5. **Vikunja 细节**：无 due date 的任务是 `0001-01-01T00:00:00Z`；
    `filter=due_date > 0` 会 400（0 非法日期），要用 `1970-01-02`；
    `MAX_ITEMS_PER_PAGE=50`，所以按 page 循环拉取。
-6. **`/api/v1/user` 返回 401** 但 `/api/v1/tasks` 200：只读 token 没有 user 接口权限，正常。
+6. **`/api/v1/user` 返回 401** 但任务接口 200：只读 token 没有 user 接口权限，正常
+   （任务接口现为 `/api/v2/tasks`）。
 7. **点阵字体基线公式写反**（本项目最坑的一个 bug）：`gy = baseline - bitmap_top + y`
    会让字形整体上移后被字格下边裁掉，表现就是"中文还行、英文下半截没了"。
    正确写法 `gy = y - baseline + bitmap_top`。另外字格高度不能直接等于 em：
@@ -149,7 +158,7 @@ cd <项目目录>
 
 ## 6.5 相关文档
 
-- [`roadmap.md`](roadmap.md)：**开发路线图**——T1（待办 + 消息终端）到 T2（多应用）的
+- [`PLAN_Roadmap.md`](PLAN_Roadmap.md)：**开发路线图**——T1（待办 + 消息终端）到 T2（多应用）的
   已定决策、里程碑、改动清单与验收标准。后续开发以它为准。
 - [`ntfy-evaluation.md`](ntfy-evaluation.md)：ntfy 通知接入的方案评估、实测单次请求字节数、
   月度流量（5min Vikunja + 1min ntfy ≈ 427MB/月）、功耗换算、双板模式设计建议。

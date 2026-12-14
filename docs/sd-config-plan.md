@@ -1,6 +1,6 @@
 # SD 卡读配置 · 实施方案
 
-> 状态：**格式已定，待实施**（归入路线图 **M1a**，见 [`roadmap.md`](roadmap.md)）。
+> 状态：**格式已定，待实施**（归入路线图 **M1a**，见 [`PLAN_Roadmap.md`](PLAN_Roadmap.md)）。
 > 当前固件仍是编译期配置：`Kconfig` + `main/secrets.h`。
 > 目标：把**配置与代码分离**——改 WiFi / token / 项目列表 / 刷新间隔不用重新编译，
 > 拔卡插电脑改文本即可。`SETTINGS.INI` 的完整示例见 [`SETTINGS.INI.example`](SETTINGS.INI.example)。
@@ -37,7 +37,7 @@
 # 支持 # 和 ; 注释，key = value，key 大小写不敏感
 # 编码 UTF-8（带 BOM 也能读），换行 CRLF / LF 都行
 
-link        = wifi              ; wifi | usb（usb 见 roadmap T1.5）
+link        = wifi              ; wifi | usb（usb 见 PLAN_Roadmap.md 的 T1.5）
 wifi_ssid   = your-ssid
 wifi_pass   = your-password
 vk_url      = https://vikunja.example.com
@@ -189,5 +189,5 @@ NVS init
 - 把通知历史、图片、字体放到 SD
 - 写卡（配置回写、日志落盘）
 - 用 SD 存 token 的加密方案
-- `link = usb` 的实际行为（缓冲到 T1.5，见 [`roadmap.md`](roadmap.md)）
+- `link = usb` 的实际行为（缓冲到 T1.5，见 [`PLAN_Roadmap.md`](PLAN_Roadmap.md)）
 - `info_box` / `weather_*` 的实际效果（缓冲到 M2）

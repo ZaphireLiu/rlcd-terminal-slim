@@ -1,7 +1,7 @@
 # ntfy 通知 + 双板模式 + 流量/功耗评估
 
 > 状态：**方案已定**（2026-10-29）。本文保留实测数据与取舍依据；最终决定见
-> [`roadmap.md`](roadmap.md) 第 2 节与 M1c 里程碑，两者冲突时以 roadmap 为准。
+> [`PLAN_Roadmap.md`](PLAN_Roadmap.md) 第 2 节与 M1c 里程碑，两者冲突时以 PLAN_Roadmap.md 为准。
 > 结论摘要：**不用 WebSocket，5 min 轮询；坚持弹窗，并配未读徽标兜底**。
 > 原始场景：两块 ESP32-S3-RLCD-4.2 共享同一套固件，用配置文件区分角色——
 > 一块常供电跑完整功能（Vikunja + ntfy 弹窗），一块 18650 供电只显示 Vikunja。
@@ -126,7 +126,7 @@ ntfy 空轮询也有 3–4s。按 WiFi 收发平均 ~100mA 估：
 
 ## 8. 弹窗的硬约束
 
-> 完整的版面参数、优先级行为表和限流数值见 [`roadmap.md`](roadmap.md) 第 5 节。
+> 完整的版面参数、优先级行为表和限流数值见 [`PLAN_Roadmap.md`](PLAN_Roadmap.md) 第 5 节。
 > 这里只记录"为什么这么定"。
 
 1. **整屏反白**：1bpp 屏没有局部刷新的余地，一次弹窗就是一次全屏重绘 + 面板刷新。
@@ -149,4 +149,4 @@ ntfy 空轮询也有 3–4s。按 WiFi 收发平均 ~100mA 估：
 | 要不要通知历史页 | **本期不做** | 用未读徽标兜底，历史页并入 T2 |
 | 两块板是否走"同一 bin + NVS 切模式" | **暂缓** | 先做单板；`mode` 字段改为 `link`（wifi / usb） |
 
-以上各项的最终形态以 [`roadmap.md`](roadmap.md) 为准。
+以上各项的最终形态以 [`PLAN_Roadmap.md`](PLAN_Roadmap.md) 为准。

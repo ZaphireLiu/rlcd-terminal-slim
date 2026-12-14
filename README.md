@@ -1,4 +1,4 @@
-# rlcd-board · Vikunja 待办显示器
+# rlcd-terminal-slim · Vikunja 待办显示器
 
 ESP32-S3-RLCD-4.2（微雪 4.2" 全反射屏，400x300 单色）固件：定时从自建
 [Vikunja](https://vikunja.example.com/) 拉取任务，按 due date 升序显示在屏幕上。
@@ -69,7 +69,7 @@ idf.py -p /dev/ttyACM0 flash monitor
 
 ## 文档
 
-- `docs/roadmap.md`：**开发路线图**（M0.5 → T2 的已定决策、里程碑、验收标准）
+- `docs/PLAN_Roadmap.md`：**开发路线图**（M0.5 → T2 的已定决策、里程碑、验收标准；当前事实来源）
 - `docs/PROGRESS.md`：开发进度、踩坑、验证记录
 - `docs/ntfy-evaluation.md`：ntfy 通知接入的实测数据与取舍依据（结论已归档）
 - `docs/sd-config-plan.md`：SD 卡读配置（`SETTINGS.INI`）的实施方案

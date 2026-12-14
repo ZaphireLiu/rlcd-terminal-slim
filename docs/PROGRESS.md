@@ -302,7 +302,24 @@ I (1232) prov: http server ready on 192.168.4.1
 - 屏幕四检查点（新→旧→普通文本→低优先级常驻）与 TTL 失效节奏一致：通过
 - **手机连 AP → 打开 192.168.4.1 → 错误 JSON 红字不重启 → 提交完整 JSON →
   保存重启 → `source=NVS` → 回连 WiFi → 任务刷新**：2026-12-14 现场验证通过
-- 仍待验证：KEY 按住 1 秒松开的「已取消」；WiFi 连续失败 3 次自动进 AP
+- **KEY 按住 1 秒松开的「已取消」**：现场验证通过
+- **WiFi 连续失败 3 次自动进 AP**：现场 + 串口验证通过
+
+  ```
+  attempt 1/3  → 1.1 s
+  attempt 2/3  → 31.2 s
+  attempt 3/3  → 61.2 s
+  wifi failed 3 times → 91.2 s
+  重启 → AP ssid=... / http server ready
+  ```
+
+  修复前的重试路径会在 `esp_wifi_set_config()` 报 “sta is connecting,
+  cannot set config” 后立即返回，导致 3 次只等了 1 次；现在只在首次设置配置，
+  重试只调用 `esp_wifi_connect()` 并各等满 30 s。
+
+- 已知行为（待决策）：失败进 AP 会把 `provisioning` 标志写进 NVS，
+  因此 AP 跨重启保持；路由器短暂故障也会停在 AP，需要重新配网或按 KEY。
+  候选方案：失败标志区分原因，下次启动先重试一次 STA（B 方案）
 
 ## 1. 当前状态
 

@@ -60,6 +60,7 @@ static esp_err_t wifi_init_once(void)
 
     wifi_init_config_t init_cfg = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&init_cfg));
+    ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), TAG, "set sta mode");
     ESP_ERROR_CHECK(esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID,
                                                         wifi_event, NULL, NULL));
     ESP_ERROR_CHECK(esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP,
@@ -80,18 +81,19 @@ esp_err_t net_wifi_connect(const char *ssid, const char *password, int timeout_s
     strlcpy((char *)cfg.sta.password, password, sizeof(cfg.sta.password));
     cfg.sta.threshold.authmode = WIFI_AUTH_OPEN;
 
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
-
     xEventGroupClearBits(s_eg, BIT_CONNECTED);
     ESP_LOGI(TAG, "connecting to '%s' ...", ssid);
     if (!s_wifi_started) {
-        ESP_ERROR_CHECK(esp_wifi_start());   /* STA_START 事件里会自动 connect */
+        /* 只在第一次设置配置并启动；重试时驱动仍在自动重连，
+         * 此时再 esp_wifi_set_config 会返回 "sta is connecting"，
+         * 导致重试窗口被跳过（以前 3 次实际只等了 1 次）。 */
+        ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_STA, &cfg), TAG, "set sta config");
+        ESP_RETURN_ON_ERROR(esp_wifi_start(), TAG, "start sta");  /* STA_START 会自动 connect */
         s_wifi_started = true;
     } else {
         const esp_err_t e = esp_wifi_connect();
-        if (e != ESP_OK && e != ESP_ERR_WIFI_CONN) {
-            return e;
+        if (e != ESP_OK && e != ESP_ERR_WIFI_CONN && e != ESP_ERR_WIFI_STATE) {
+            ESP_LOGW(TAG, "connect retry: %s", esp_err_to_name(e));
         }
     }
 

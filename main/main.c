@@ -138,11 +138,14 @@ void app_main(void)
         connected = net_wifi_connect(cfg->wifi_ssid, cfg->wifi_pass, 30) == ESP_OK;
     }
     if (!connected) {
-        ESP_LOGE(TAG, "wifi failed 3 times, entering provisioning");
-        ui_render_message("WiFi 连接失败", "已切换配网模式",
+        /* 落 provisioning 标志再重启：保证重启后直接进 AP，而不是又在
+         * 同一套 STA 状态上重试，或 AP 启动失败后回到 STA 循环 */
+        ESP_LOGE(TAG, "wifi failed 3 times, provisioning after reboot");
+        config_store_set_provisioning(true);
+        ui_render_message("WiFi 连接失败", "正在重启进入配网模式",
                           "手机连接后重新配置", NULL);
         vTaskDelay(pdMS_TO_TICKS(1500));
-        provision_run(cfg);   /* 不返回 */
+        esp_restart();
     }
 
     ui_render_message("正在同步时间 ...", net_ip_str(), NULL, NULL);

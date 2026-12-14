@@ -72,6 +72,8 @@ T1 的核心判断：**瓶颈不是功能，是架构**。现在所有逻辑挤�
 
 ### M0.5 基础重构（2–3 天）
 
+> 状态：代码完成（2026-12-14），编译通过；实机验收项见 `PROGRESS.md` 的「M0.5 验证清单」。
+
 动机：后面每个功能都会踩同样的坑，先做一次省五次。
 
 | 改动 | 文件 | 内容 |
@@ -79,7 +81,7 @@ T1 的核心判断：**瓶颈不是功能，是架构**。现在所有逻辑挤�
 | 按键事件 | 新增 `main/key.c/h` | 非阻塞状态机，输出 `KEY_EV_SHORT` / `KEY_EV_LONG`；每个键独立计时；删掉阻塞式 `key_poll()` |
 | 统一 tick | `main/main.c` | 主循环 100 ms 一步，用计数器表达超时（`popup_left_ms` / `next_fetch_ms` / `header_min`）；UI 层禁止 `vTaskDelay` |
 | 网络任务 | 新增 `main/fetch.c/h` | FreeRTOS 任务跑 HTTPS，结果投递到 `app_state`；UI 只读快照，按键不再被 HTTP 卡住 |
-| 页面状态 | `main/ui.c/h` | `ui_mode_t { UI_LIST, UI_POPUP, UI_MESSAGE }`，`ui_render()` 按模式分发 |
+| 页面状态 | `main/ui.c/h` | `ui_mode_t { UI_LIST, UI_MESSAGE }`，`ui_render()` 按模式分发；弹窗模式随 M1c 再加 |
 | 配置抽象 | 新增 `main/app_config.c/h` | `app_config_t` + 来源枚举；M0.5 只有 Kconfig 来源，M1a 加 SD 来源 |
 
 验收：

@@ -232,14 +232,14 @@ static int parse_page(vk_list_t *list, const char *json, int *total_pages)
 esp_err_t vk_fetch(vk_list_t *list, const char *base, const char *token,
                    const char *filter, char *err, size_t err_len)
 {
-    char filter_enc[256];
+    char filter_enc[512];
     url_encode(filter, filter_enc, sizeof(filter_enc));
     list->count     = 0;
     list->truncated = false;
     int total_pages = 0;
 
     for (int page = 1; page <= VK_MAX_PAGES; page++) {
-        char url[512];
+        char url[768];
         snprintf(url, sizeof(url),
                  "%s/api/v2/tasks?per_page=%d&page=%d&sort_by=due_date&order_by=asc&filter=%s",
                  base, VK_PAGE_SIZE, page, filter_enc);

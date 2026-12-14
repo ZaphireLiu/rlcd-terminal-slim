@@ -1,0 +1,36 @@
+#pragma once
+
+#include <stdbool.h>
+#include <time.h>
+
+#include "esp_err.h"
+#include "vikunja.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct {
+    esp_err_t err;
+    char      err_msg[96];
+    time_t    fetched_at;
+} fetch_result_t;
+
+/** 启动网络任务（HTTPS 在独立任务里跑，不阻塞 UI/按键） */
+void fetch_init(void);
+
+/**
+ * 请求一次拉取（非阻塞）。dst 必须已 vk_list_init，且在结果取走前不得访问；
+ * 已有请求在跑时返回 false。
+ */
+bool fetch_request(vk_list_t *dst);
+
+/** 是否有请求在跑或结果未取走 */
+bool fetch_busy(void);
+
+/** 取结果（非阻塞）。取到后 fetch_busy() 变回 false。 */
+bool fetch_poll_result(fetch_result_t *out);
+
+#ifdef __cplusplus
+}
+#endif

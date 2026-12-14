@@ -1,6 +1,9 @@
 idf_component_register(
     SRCS
         "main.c"
+        "key.c"
+        "fetch.c"
+        "app_config.c"
         "keytest.c"
         "rlcd.c"
         "font.c"

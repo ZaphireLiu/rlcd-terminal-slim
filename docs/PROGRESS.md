@@ -54,6 +54,47 @@ WiFi、SNTP、HTTPS（含 Let's Encrypt 证书链校验）、Vikunja 拉取全�
 | Vikunja 接口 | 任务接口 v1 → v2：`/api/v2/tasks`，解析 `{items,total_pages}` 分页信封，仍兼容 v1 裸数组；编译通过 |
 | 路线图 | `roadmap.md` 并入 [`PLAN_Roadmap.md`](PLAN_Roadmap.md)，作为唯一事实来源 |
 
+## 0.3 M0.5 基础重构（2026-12-14）
+
+按路线图 M0.5 拆开主循环：按键采样、HTTPS 拉取、配置来源各自独立，
+`main.c` 只剩 100 ms tick 的状态更新与渲染调度。
+
+| 模块 | 内容 |
+| --- | --- |
+| `main/key.c/h` | 5 ms 采样任务 + 事件队列；两个键各自去抖计时，短按 20 ms 起判、长按 800 ms 立即上报 |
+| `main/fetch.c/h` | 独立网络任务跑 HTTPS；主循环投递请求、取结果；列表双缓冲交接，运行期不再反复分配 |
+| `main/app_config.c/h` | `app_config_t` 统一入口，当前来源是 Kconfig + `secrets.h` |
+| `main/ui.c/h` | `ui_mode_t { UI_LIST, UI_MESSAGE }` + `ui_render()` 分发；弹窗推迟到 M1c |
+| `main/main.c` | 单任务同步循环 → 100 ms tick，翻页/刷新/整分表头重绘都用时间戳表达 |
+
+配套改动：
+
+- `vk_filter` 上限 96 → 128 字节；`url_encode()` 与 URL 缓冲同步加大，超长时打 WARN（原先是静默截断后发 400）
+- 刷新后任务变少导致页码越界时，夹到新的最后一页（原行为是回第 1 页）
+- 编译通过：`build/rlcd-terminal-slim.bin` 0x160BB0（8 MB 分区用 17%），无 warning
+- 只做了编译验证，**实机验证待补**（见下）
+
+### 验证清单（待实机）
+
+**A. 不接板**
+
+- [x] `idf.py build` 干净通过、无 warning
+- [x] 全仓无 `wait_seconds` / `key_poll` 残留引用
+- [ ] `tools/preview_ui.py` 重新生成 `docs/ui-preview.png`，确认布局未变（本机缺 freetype，未跑）
+
+**B. 实机**
+
+- [ ] 开机依次出现：配置检查 → 连接 WiFi → 同步时间 → 首次拉取 → 列表
+- [ ] 列表、表头、底栏（总数 / 页码 / 更新时间 / IP）与重构前一致
+- [ ] 长按 BOOT：出现「正在刷新 ...」，约 6 s 后回列表且数据已更新
+- [ ] **长按刷新期间短按 BOOT：立即翻页，刷新完成后仍停在翻页后的页**
+- [ ] 连按 BOOT 20 次：无丢键、无卡顿，最后一页后回到第 1 页
+- [ ] 断网：底栏显示错误、保留旧画面；15 s / 30 s 后回到 600 s 周期
+- [ ] 恢复网络：重新拿 IP 后立刻补刷，错误提示消失
+- [ ] 刷新后任务变少：停在新的最后一页，不跳回第 1 页
+- [ ] 连续运行 ≥ 30 min：串口无重复 `fetch start`，空闲堆不持续下降
+- [ ] `menuconfig` 切到**按键测试模式**：两个键的电平/抖动/波形正常（`key.c` 与 `keytest.c` 不共存验证）
+
 ## 1. 当前状态
 
 | 环节 | 状态 |

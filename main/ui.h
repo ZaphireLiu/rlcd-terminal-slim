@@ -8,7 +8,13 @@
 extern "C" {
 #endif
 
+typedef enum {
+    UI_MODE_LIST = 0,   /* 任务列表 */
+    UI_MODE_MESSAGE,    /* 整屏提示：启动、连接、错误 */
+} ui_mode_t;
+
 typedef struct {
+    ui_mode_t        mode;
     const vk_list_t *list;
     bool             time_ok;
     const char      *ip;
@@ -16,6 +22,10 @@ typedef struct {
     time_t           updated_at;
     bool             stale;       /* 本次刷新失败，画面是旧数据 */
     int              page;        /* 当前页，从 0 开始 */
+
+    /* 仅 UI_MODE_MESSAGE 使用；ui_render_message() 临时填充 */
+    const char      *title;
+    const char      *lines[3];
 } ui_state_t;
 
 /** 每页可显示的任务行数 */
@@ -24,9 +34,10 @@ typedef struct {
 /** 计算页数（考虑是否隐藏已完成） */
 int ui_page_count(const vk_list_t *list);
 
+/** 按 st->mode 分发渲染 */
 void ui_render(const ui_state_t *st);
 
-/** 启动/提示页：一行大标题 + 若干说明行 */
+/** 整屏提示页：一行大标题 + 若干说明行 */
 void ui_render_message(const char *title, const char *l1, const char *l2, const char *l3);
 
 #ifdef __cplusplus

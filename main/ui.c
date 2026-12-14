@@ -52,7 +52,7 @@ int ui_page_count(const vk_list_t *list)
     return pages > 0 ? pages : 1;
 }
 
-void ui_render(const ui_state_t *st)
+static void render_list(const ui_state_t *st)
 {
     cv_clear(true);
     header();
@@ -152,21 +152,38 @@ void ui_render(const ui_state_t *st)
     rlcd_blit(cv_buffer());
 }
 
-void ui_render_message(const char *title, const char *l1, const char *l2, const char *l3)
+static void render_message(const ui_state_t *st)
 {
     cv_clear(true);
     cv_fill_rect(0, 0, CV_W, HEADER_H, false);
     cv_text(8, 3, "Vikunja 待办", 0, true);
 
-    cv_text(20, 70, title, CV_W - 40, false);
-    if (l1) {
-        cv_text(20, 110, l1, CV_W - 40, false);
+    if (st->title) {
+        cv_text(20, 70, st->title, CV_W - 40, false);
     }
-    if (l2) {
-        cv_text(20, 140, l2, CV_W - 40, false);
-    }
-    if (l3) {
-        cv_text(20, 170, l3, CV_W - 40, false);
+    for (int i = 0; i < 3; i++) {
+        if (st->lines[i]) {
+            cv_text(20, 110 + i * 30, st->lines[i], CV_W - 40, false);
+        }
     }
     rlcd_blit(cv_buffer());
+}
+
+void ui_render(const ui_state_t *st)
+{
+    if (st->mode == UI_MODE_MESSAGE) {
+        render_message(st);
+    } else {
+        render_list(st);
+    }
+}
+
+void ui_render_message(const char *title, const char *l1, const char *l2, const char *l3)
+{
+    const ui_state_t st = {
+        .mode  = UI_MODE_MESSAGE,
+        .title = title,
+        .lines = { l1, l2, l3 },
+    };
+    ui_render(&st);
 }

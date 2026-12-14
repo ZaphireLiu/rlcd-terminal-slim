@@ -1,183 +1,48 @@
+/*
+ * 主循环：100 ms 一步，所有超时用计数/时间戳表达。
+ *
+ * 按键事件由 key.c 的采样任务投递，HTTPS 由 fetch.c 的网络任务执行；
+ * 这里只做状态更新和渲染，所以刷新期间按键仍然有响应。
+ */
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "freertos/queue.h"
-#include "driver/gpio.h"
 #include "esp_log.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "nvs_flash.h"
 #include "sdkconfig.h"
 
+#include "app_config.h"
 #include "canvas.h"
+#include "fetch.h"
+#include "key.h"
 #include "keytest.h"
 #include "net.h"
 #include "rlcd.h"
 #include "ui.h"
 #include "vikunja.h"
 
-#if __has_include("secrets.h")
-#include "secrets.h"
-#endif
-
-#ifndef APP_WIFI_SSID
-#define APP_WIFI_SSID ""
-#endif
-#ifndef APP_WIFI_PASSWORD
-#define APP_WIFI_PASSWORD ""
-#endif
-#ifndef APP_VIKUNJA_TOKEN
-#define APP_VIKUNJA_TOKEN ""
-#endif
-
 static const char *TAG = "app";
 
-#define KEY_GPIO           GPIO_NUM_0   /* BOOT 键：短按翻页，长按刷新 */
-#define KEY_POLL_MS        5            /* 按键轮询周期 */
-#define KEY_DEBOUNCE_MS    10           /* 电平稳定这么久才算一次按下/松开 */
-#define KEY_TAP_MIN_MS     20           /* 至少按住这么久才算短按，滤掉毛刺 */
-#define KEY_LONG_PRESS_MS  800          /* 按住超过这个时长算长按 */
-#define KEY_EVT_QUEUE_LEN  4
+#define TICK_MS 100
 
-typedef enum {
-    KEY_EVT_SHORT = 1,
-    KEY_EVT_LONG  = 2,
-} key_evt_t;
-
-static QueueHandle_t s_key_q;
-
-static vk_list_t s_list;
+static vk_list_t  s_list;      /* 当前显示，内容恒定有效 */
+static vk_list_t  s_next;      /* 空闲缓冲，交给网络任务写入 */
 static ui_state_t s_ui;
-static char s_err[96];
+static char       s_err[96];
 
-static void key_init(void)
+static int64_t now_ms(void)
 {
-    gpio_config_t io = { 0 };
-    io.pin_bit_mask = 1ULL << KEY_GPIO;
-    io.mode         = GPIO_MODE_INPUT;
-    io.pull_up_en   = GPIO_PULLUP_ENABLE;
-    io.pull_down_en = GPIO_PULLDOWN_DISABLE;
-    io.intr_type    = GPIO_INTR_DISABLE;
-    gpio_config(&io);
-}
-
-static bool key_pressed(void)
-{
-    if (gpio_get_level(KEY_GPIO) == 0) {
-        vTaskDelay(pdMS_TO_TICKS(40));
-        if (gpio_get_level(KEY_GPIO) == 0) {
-            while (gpio_get_level(KEY_GPIO) == 0) {
-                vTaskDelay(pdMS_TO_TICKS(20));
-            }
-            return true;
-        }
-    }
-    return false;
-}
-
-/*
- * 独立按键任务：5 ms 采样，短按/长按都投递到队列。
- * 好处是刷新（几秒的 HTTP）期间按下也不会丢，回来后照样翻页/刷新。
- */
-static void key_task(void *arg)
-{
-    (void)arg;
-    bool    down       = false;
-    bool    long_fired = false;
-    int     low_ms     = 0;      /* 连续低电平累计 */
-    int     high_ms    = 0;      /* 连续高电平累计 */
-    int64_t down_us    = 0;
-
-    for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(KEY_POLL_MS));
-
-        const bool    low = (gpio_get_level(KEY_GPIO) == 0);
-        const int64_t now = esp_timer_get_time();
-
-        if (low) {
-            high_ms = 0;
-            if (!down) {
-                low_ms += KEY_POLL_MS;
-                if (low_ms >= KEY_DEBOUNCE_MS) {
-                    down       = true;
-                    long_fired = false;
-                    down_us    = now - (int64_t)low_ms * 1000;
-                }
-            } else if (!long_fired &&
-                       (now - down_us) / 1000 >= KEY_LONG_PRESS_MS) {
-                long_fired = true;
-                key_evt_t evt = KEY_EVT_LONG;
-                xQueueSend(s_key_q, &evt, 0);
-                ESP_LOGI(TAG, "BOOT 长按");
-            }
-        } else {
-            low_ms = 0;
-            if (down) {
-                high_ms += KEY_POLL_MS;
-                if (high_ms >= KEY_DEBOUNCE_MS) {   /* 松开去抖 */
-                    const uint32_t held = (uint32_t)((now - down_us) / 1000);
-                    down = false;
-                    if (!long_fired && held >= KEY_TAP_MIN_MS) {
-                        key_evt_t evt = KEY_EVT_SHORT;
-                        xQueueSend(s_key_q, &evt, 0);
-                        ESP_LOGI(TAG, "BOOT 短按 %ums", (unsigned)held);
-                    }
-                }
-            }
-        }
-    }
-}
-
-static void key_start(void)
-{
-    s_key_q = xQueueCreate(KEY_EVT_QUEUE_LEN, sizeof(key_evt_t));
-    xTaskCreate(key_task, "key", 3072, NULL, 5, NULL);
-}
-
-/* 有 due date 的任务；若隐藏已完成，则让服务端只返回未完成的（响应体从 62KB 降到 12KB） */
-static void build_filter(char *out, size_t len)
-{
-#ifdef CONFIG_APP_HIDE_DONE
-    snprintf(out, len, "%s && done = false", CONFIG_APP_VIKUNJA_FILTER);
-#else
-    snprintf(out, len, "%s", CONFIG_APP_VIKUNJA_FILTER);
-#endif
-}
-
-static bool refresh(void)
-{
-    char filter[128];
-    build_filter(filter, sizeof(filter));
-
-    s_err[0] = '\0';
-    esp_err_t e = vk_fetch(&s_list, CONFIG_APP_VIKUNJA_URL, APP_VIKUNJA_TOKEN,
-                           filter, s_err, sizeof(s_err));
-    s_ui.updated_at = time(NULL);
-    s_ui.time_ok    = net_time_valid();
-    s_ui.ip         = net_ip_str();
-    if (s_ui.page >= ui_page_count(&s_list)) {
-        s_ui.page = 0;
-    }
-
-    if (e == ESP_OK) {
-        s_ui.stale  = false;
-        s_ui.status = NULL;
-        ESP_LOGI(TAG, "refreshed: %d tasks%s", s_list.count,
-                 s_list.truncated ? " (truncated)" : "");
-    } else {
-        s_ui.stale  = true;
-        s_ui.status = s_err[0] ? s_err : "刷新失败";
-        ESP_LOGW(TAG, "refresh failed: %s", s_err);
-    }
-    ui_render(&s_ui);
-    return e == ESP_OK;
+    return esp_timer_get_time() / 1000;
 }
 
 static void page_next(void)
 {
+    s_ui.mode = UI_MODE_LIST;
     s_ui.page++;
     if (s_ui.page >= ui_page_count(&s_list)) {
         s_ui.page = 0;
@@ -185,48 +50,14 @@ static void page_next(void)
     ui_render(&s_ui);
 }
 
-/* 刷新期间攒下的按键事件：短按照常翻页，长按直接丢掉（刚刷过） */
-static void key_handle_pending(void)
+static void clamp_page(void)
 {
-    key_evt_t evt;
-    while (xQueueReceive(s_key_q, &evt, 0) == pdTRUE) {
-        if (evt == KEY_EVT_SHORT) {
-            page_next();
-        }
+    const int pages = ui_page_count(&s_list);
+    if (s_ui.page >= pages) {
+        s_ui.page = pages - 1;
     }
-}
-
-/* 等待 seconds 秒；返回 0=时间到，1=长按要求刷新，2=WiFi 重连 */
-static int wait_seconds(int seconds)
-{
-    const int64_t deadline    = esp_timer_get_time() + (int64_t)seconds * 1000000;
-    int64_t       next_minute = esp_timer_get_time() + 60 * 1000000LL;
-
-    for (;;) {
-        key_evt_t evt;
-        if (xQueueReceive(s_key_q, &evt, pdMS_TO_TICKS(200)) == pdTRUE) {
-            if (evt == KEY_EVT_LONG) {
-                ui_render_message("正在刷新 ...", "BOOT 长按触发", NULL, NULL);
-                return 1;
-            }
-            page_next();
-            continue;
-        }
-
-        if (net_take_reconnect_event()) {
-            return 2;
-        }
-
-        const int64_t now = esp_timer_get_time();
-        if (now >= deadline) {
-            return 0;
-        }
-        if (now >= next_minute) {
-            next_minute += 60 * 1000000LL;
-            if (!s_ui.stale) {
-                ui_render(&s_ui);      /* 每分钟刷新表头时钟 */
-            }
-        }
+    if (s_ui.page < 0) {
+        s_ui.page = 0;
     }
 }
 
@@ -251,74 +82,158 @@ void app_main(void)
     key_init();
     key_start();
 
-    vk_list_init(&s_list);
+    const app_config_t *cfg = app_config_get();
+
+    if (vk_list_init(&s_list) != ESP_OK || vk_list_init(&s_next) != ESP_OK) {
+        ui_render_message("初始化失败", "内存不足，无法分配任务列表", NULL, NULL);
+        ESP_LOGE(TAG, "task list allocation failed");
+        for (;;) {
+            vTaskDelay(pdMS_TO_TICKS(1000));
+        }
+    }
+
     memset(&s_ui, 0, sizeof(s_ui));
+    s_ui.mode = UI_MODE_LIST;
     s_ui.list = &s_list;
 
-    if (strlen(APP_WIFI_SSID) == 0 || strlen(APP_VIKUNJA_TOKEN) == 0) {
+    if (cfg->wifi_ssid[0] == '\0' || cfg->vk_token[0] == '\0') {
         ui_render_message("配置缺失",
                           "把 main/secrets.h.example 复制为 secrets.h",
                           "填入 WiFi 与 Vikunja token 后重新编译",
                           "idf.py -p /dev/ttyACM0 flash monitor");
         ESP_LOGE(TAG, "secrets.h not configured");
-        while (1) {
+        for (;;) {
             vTaskDelay(pdMS_TO_TICKS(1000));
         }
     }
 
-    ui_render_message("正在连接 WiFi ...", APP_WIFI_SSID, NULL, NULL);
-    ESP_LOGI(TAG, "wifi ssid=%s", APP_WIFI_SSID);
+    ui_render_message("正在连接 WiFi ...", cfg->wifi_ssid, NULL, NULL);
+    ESP_LOGI(TAG, "wifi ssid=%s", cfg->wifi_ssid);
 
-    if (net_wifi_connect(APP_WIFI_SSID, APP_WIFI_PASSWORD, 30) != ESP_OK) {
-        ui_render_message("WiFi 连接失败", APP_WIFI_SSID,
+    if (net_wifi_connect(cfg->wifi_ssid, cfg->wifi_pass, 30) != ESP_OK) {
+        ui_render_message("WiFi 连接失败", cfg->wifi_ssid,
                           "检查热点是否 2.4GHz / 密码是否正确", "按 BOOT 键重试");
-        while (1) {
-            vTaskDelay(pdMS_TO_TICKS(1000));
-            if (key_pressed()) {
+        for (;;) {
+            key_event_t ev;
+            if (key_next_event(&ev) && ev.id == KEY_ID_BOOT) {
                 esp_restart();
             }
+            vTaskDelay(pdMS_TO_TICKS(TICK_MS));
         }
     }
 
     ui_render_message("正在同步时间 ...", net_ip_str(), NULL, NULL);
     net_time_sync(15);
 
-    ui_render_message("正在获取任务 ...", CONFIG_APP_VIKUNJA_URL, NULL, NULL);
-
     /* 首次连接也会触发 GOT_IP，先吃掉这个事件，避免开机重复拉一次 */
     net_take_reconnect_event();
 
-    int retries = refresh() ? 0 : 1;
+    fetch_init();
 
-    /* 开机连网/首次拉取期间的按键：短按翻页，长按丢弃 */
-    key_handle_pending();
+    s_ui.time_ok = net_time_valid();
+    s_ui.ip      = net_ip_str();
 
-    while (1) {
-        /* 失败后快重试：15s -> 30s -> 回到正常周期 */
-        int interval = CONFIG_APP_REFRESH_SECONDS;
-        if (retries == 1) {
-            interval = 15;
-        } else if (retries == 2) {
-            interval = 30;
+    int     retries       = 0;
+    int64_t next_fetch_ms = now_ms();
+    int64_t header_next_ms = now_ms() + 60000;
+    bool    want_refresh  = false;
+    bool    first_fetch   = true;
+
+    for (;;) {
+        const int64_t now = now_ms();
+
+        /* 按键：短按翻页，长按刷新。刷新在独立任务里跑，这里不会被卡住。 */
+        key_event_t ev;
+        while (key_next_event(&ev)) {
+            if (ev.id != KEY_ID_BOOT) {
+                continue;   /* KEY 键留给 M1b 的项目切换 */
+            }
+            if (ev.ev == KEY_EV_SHORT) {
+                page_next();
+            } else if (ev.ev == KEY_EV_LONG) {
+                ESP_LOGI(TAG, "manual refresh");
+                retries      = 0;
+                want_refresh = true;
+                ui_render_message("正在刷新 ...", "BOOT 长按触发", NULL, NULL);
+            }
         }
-        ESP_LOGI(TAG, "next refresh in %ds (retries=%d)", interval, retries);
 
-        int why = wait_seconds(interval);
-        if (why == 1) {
-            ESP_LOGI(TAG, "manual refresh");
-            retries = 0;
-        } else if (why == 2) {
+        if (want_refresh && !fetch_busy()) {
+            want_refresh  = false;
+            next_fetch_ms = now;
+        }
+
+        /* WiFi 重连后立刻补刷一次 */
+        if (net_take_reconnect_event()) {
             ESP_LOGI(TAG, "wifi reconnected, refresh now");
-            retries = 0;
+            retries       = 0;
+            next_fetch_ms = now;
         }
 
-        if (refresh()) {
-            retries = 0;
-        } else if (retries < 3) {
-            retries++;
+        /* 发起拉取 */
+        if (!fetch_busy() && now >= next_fetch_ms) {
+            if (first_fetch) {
+                ui_render_message("正在获取任务 ...", cfg->vk_url, NULL, NULL);
+                first_fetch = false;
+            }
+            if (!fetch_request(&s_next)) {
+                next_fetch_ms = now + 1000;
+            }
         }
 
-        /* 刷新这几秒里按下的键不要丢 */
-        key_handle_pending();
+        /* 处理结果：成功时交换双缓冲，失败保留旧画面并显示错误 */
+        fetch_result_t res;
+        if (fetch_poll_result(&res)) {
+            if (res.err == ESP_OK) {
+                const vk_list_t old = s_list;
+                s_list      = s_next;   /* 新数据上位 */
+                s_next      = old;      /* 旧数据挪到空闲位，下次覆写 */
+                s_ui.stale  = false;
+                s_ui.status = NULL;
+                retries     = 0;
+                ESP_LOGI(TAG, "refreshed: %d tasks%s", s_list.count,
+                         s_list.truncated ? " (truncated)" : "");
+            } else {
+                snprintf(s_err, sizeof(s_err), "%s",
+                         res.err_msg[0] ? res.err_msg : "刷新失败");
+                s_ui.stale  = true;
+                s_ui.status = s_err;
+                if (retries < 3) {
+                    retries++;
+                }
+                ESP_LOGW(TAG, "refresh failed: %s", s_err);
+            }
+
+            /* 空闲缓冲可能带着失败时写了一半的数据，清掉计数；缓冲区本身复用 */
+            s_next.count     = 0;
+            s_next.truncated = false;
+
+            s_ui.updated_at = res.fetched_at;
+            s_ui.time_ok    = net_time_valid();
+            s_ui.ip         = net_ip_str();
+            clamp_page();
+            s_ui.mode = UI_MODE_LIST;
+            ui_render(&s_ui);
+
+            /* 失败后快重试：15s -> 30s -> 回到正常周期 */
+            int interval = cfg->refresh_s;
+            if (retries == 1) {
+                interval = 15;
+            } else if (retries == 2) {
+                interval = 30;
+            }
+            next_fetch_ms = now + (int64_t)interval * 1000;
+            ESP_LOGI(TAG, "next refresh in %ds (retries=%d)", interval, retries);
+        }
+
+        /* 每分钟重画表头时钟 */
+        if (now >= header_next_ms) {
+            header_next_ms += 60000;
+            if (s_ui.mode == UI_MODE_LIST && !s_ui.stale) {
+                ui_render(&s_ui);
+            }
+        }
+
+        vTaskDelay(pdMS_TO_TICKS(TICK_MS));
     }
 }

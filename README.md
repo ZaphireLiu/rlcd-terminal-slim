@@ -10,7 +10,7 @@ ESP32-S3-RLCD-4.2（微雪 4.2" 全反射屏，400x300 单色）固件：定时�
 | 模组 | ESP32-S3-WROOM-1-N16R8（16MB Flash / 8MB Octal PSRAM） |
 | 屏幕 | ST7305，300x400 物理，横屏使用 400x300，1bpp 单色 |
 | 屏幕接口 | SPI3：MOSI=12 SCK=11 DC=5 CS=40 RST=41（TE=6 未使用） |
-| 按键 | BOOT(GPIO0)：短按翻页、长按刷新；KEY(GPIO18)：未使用；PWR：开关机/复位（非 GPIO）。详见 [docs/ref/buttons.md](docs/ref/buttons.md) |
+| 按键 | BOOT(GPIO0)：短按翻页、长按刷新；KEY(GPIO18)：已接入采样、暂未绑定功能（M1b 用于项目切换）；PWR：开关机/复位（非 GPIO）。详见 [docs/ref/buttons.md](docs/ref/buttons.md) |
 | 其他 | I2C SDA=13 SCL=14（RTC PCF85063 / SHTC3，本固件未使用） |
 | 烧录口 | Type-C 直连芯片 USB-Serial/JTAG（`/dev/ttyACM0`），无外置 UART 桥 |
 
@@ -24,6 +24,7 @@ ESP32-S3-RLCD-4.2（微雪 4.2" 全反射屏，400x300 单色）固件：定时�
 - 默认每 **600 秒**刷新；失败自动快重试（15s → 30s → 回到 600s）；
   WiFi 重新拿到 IP 时立刻补刷一次
 - **BOOT 键短按翻页，长按（≥0.8s）立即刷新**
+- 刷新后任务变少导致当前页越界时，停在新的最后一页（不会跳回第一页）
 - 隐藏已完成时，filter 会追加 `&& done = false`，响应体从 62KB 降到 12KB
 - HTTP 失败时保留旧画面并在底部显示错误
 - 单色点阵字体：ASCII + GB2312（7500 字形，16px em / 字格 22px，由 `tools/genfont.py` 生成）
@@ -81,7 +82,10 @@ idf.py -p /dev/ttyACM0 flash monitor
 
 ```
 main/
-  main.c            启动流程 / 刷新循环 / 按键
+  main.c            启动流程 / 100 ms 主循环 / 状态与渲染调度
+  key.c             非阻塞按键事件（短按/长按，两个键独立计时）
+  fetch.c           网络任务：HTTPS 拉取后把结果投递给主循环
+  app_config.c      配置抽象（M0.5 只有 Kconfig + secrets.h 来源）
   keytest.c         按键测试模式（Kconfig 切换，屏幕实时显示电平/抖动）
   rlcd.c            ST7305 驱动（SPI + 1bpp 竖排块格式转换）
   canvas.c          1bpp 画布、点线矩形、UTF-8 文本绘制

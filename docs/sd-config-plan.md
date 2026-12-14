@@ -78,7 +78,7 @@ weather_lon = 116.40
 | `wifi_pass` | string | 65 字节 | 截断 + WARN |
 | `vk_url` | string | 128 字节 | 截断 + WARN |
 | `vk_token` | string | 96 字节 | 截断 + WARN |
-| `vk_filter` | string | 96 字节 | 截断 + WARN |
+| `vk_filter` | string | 128 字节 | 截断 + WARN |
 | `refresh_s` | int | 30–3600 | 越界 → 默认 600，WARN |
 | `projects` | 列表 | ≤ 8 项，每项 `ID:名称` | 非法项跳过 + WARN；全空 → 不做项目过滤 |
 | `ntfy_url` | string | 128 字节 | 截断 + WARN |

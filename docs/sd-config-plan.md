@@ -43,7 +43,7 @@ wifi_pass   = your-password
 vk_url      = https://vikunja.example.com
 vk_token    = tk_xxxxxxxx
 vk_filter   = due_date > 1970-01-02
-refresh_s   = 300               ; 30 ~ 3600
+refresh_s   = 600               ; 30 ~ 3600，默认 600
 
 # 项目白名单，按顺序循环；第一项是默认（KEY 长按回到这里）
 # 格式 <项目ID>:<显示名>，逗号分隔，显示名建议 ≤ 6 个汉字
@@ -79,7 +79,7 @@ weather_lon = 116.40
 | `vk_url` | string | 128 字节 | 截断 + WARN |
 | `vk_token` | string | 96 字节 | 截断 + WARN |
 | `vk_filter` | string | 96 字节 | 截断 + WARN |
-| `refresh_s` | int | 30–3600 | 越界 → 默认 300，WARN |
+| `refresh_s` | int | 30–3600 | 越界 → 默认 600，WARN |
 | `projects` | 列表 | ≤ 8 项，每项 `ID:名称` | 非法项跳过 + WARN；全空 → 不做项目过滤 |
 | `ntfy_url` | string | 128 字节 | 截断 + WARN |
 | `ntfy_topic` | string | 64 字节 | 截断 + WARN；为空 → 关闭弹窗功能 |

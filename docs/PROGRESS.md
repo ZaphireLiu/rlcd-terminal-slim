@@ -52,7 +52,7 @@ WiFi、SNTP、HTTPS（含 Let's Encrypt 证书链校验）、Vikunja 拉取全�
 | --- | --- |
 | 项目更名 | `rlcd-board` → `rlcd-terminal-slim`（CMake 工程名、README、本文） |
 | Vikunja 接口 | 任务接口 v1 → v2：`/api/v2/tasks`，解析 `{items,total_pages}` 分页信封，仍兼容 v1 裸数组；编译通过 |
-| 路线图 | `roadmap.md` 与 `PLAN_RoadmapAI.md` 合并为 [`PLAN_Roadmap.md`](PLAN_Roadmap.md)，作为唯一事实来源 |
+| 路线图 | `roadmap.md` 并入 [`PLAN_Roadmap.md`](PLAN_Roadmap.md)，作为唯一事实来源 |
 
 ## 1. 当前状态
 

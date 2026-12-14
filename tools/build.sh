@@ -1,13 +1,19 @@
 #!/bin/bash
-# 一键构建/烧录。用法: ./tools/build.sh [build|flash|monitor|menuconfig]
+# 一键构建/烧录。用法: ./tools/build.sh [build|flash|monitor|all|test|menuconfig|clean]
 set -e
+cd "$(dirname "$0")/.."
+
+# 主机侧单元测试不需要 ESP-IDF，先处理
+if [ "${1:-build}" = "test" ]; then
+    tools/hosttest/run.sh
+    exit 0
+fi
+
 PORT="${PORT:-/dev/ttyACM0}"
 IDF_PATH="${IDF_PATH:-$HOME/esp/esp-idf}"
 
 # shellcheck disable=SC1091
 . "$IDF_PATH/export.sh" > /dev/null
-
-cd "$(dirname "$0")/.."
 
 case "${1:-build}" in
     build)      idf.py build ;;
@@ -24,5 +30,5 @@ case "${1:-build}" in
         ;;
     menuconfig) idf.py menuconfig ;;
     clean)      idf.py fullclean ;;
-    *)          echo "用法: $0 [build|flash|monitor|all|menuconfig|clean]"; exit 1 ;;
+    *)          echo "用法: $0 [build|flash|monitor|all|test|menuconfig|clean]"; exit 1 ;;
 esac

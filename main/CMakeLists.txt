@@ -4,6 +4,7 @@ idf_component_register(
         "key.c"
         "fetch.c"
         "app_config.c"
+        "ini.c"
         "keytest.c"
         "rlcd.c"
         "font.c"

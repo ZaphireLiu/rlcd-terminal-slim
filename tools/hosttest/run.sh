@@ -1,5 +1,6 @@
 #!/bin/bash
 # 主机侧单元测试：直接 gcc 编译，不依赖 ESP-IDF / 板子。
+# Vikunja 解析测试需要 IDF 自带的 cJSON 源文件（找不到就跳过该组）。
 # 用法: tools/hosttest/run.sh   （或 tools/build.sh test）
 set -euo pipefail
 
@@ -18,3 +19,17 @@ CFLAGS=(-std=c11 -Wall -Wextra -Werror -O1 -g -I main)
 "$CC" "${CFLAGS[@]}" tools/hosttest/settings_test.c main/ini.c main/settings.c \
     -o "$OUT/settings_test"
 "$OUT/settings_test"
+
+IDF_PATH="${IDF_PATH:-$HOME/esp/esp-idf}"
+CJSON_DIR="$IDF_PATH/components/json/cJSON"
+if [ -f "$CJSON_DIR/cJSON.c" ] && [ -f build/config/sdkconfig.h ]; then
+    # cJSON 是第三方源码，单独编译且不套用 -Werror
+    "$CC" -std=c11 -O1 -g -w -I "$CJSON_DIR" -c "$CJSON_DIR/cJSON.c" \
+        -o "$OUT/cJSON.o"
+    "$CC" "${CFLAGS[@]}" -I "$CJSON_DIR" -I "$IDF_PATH/components/esp_common/include" -I build/config \
+        tools/hosttest/vikunja_parse_test.c main/vikunja_parse.c "$OUT/cJSON.o" \
+        -lm -o "$OUT/vikunja_parse_test"
+    "$OUT/vikunja_parse_test"
+else
+    echo "skip vikunja_parse_test: 需要 cJSON 源文件与 build/config/sdkconfig.h（先跑一次 idf.py build）"
+fi

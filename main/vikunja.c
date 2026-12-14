@@ -10,6 +10,7 @@
 #include "cJSON.h"
 
 #include "vikunja.h"
+#include "vikunja_parse.h"
 
 static const char *TAG = "vikunja";
 
@@ -55,62 +56,6 @@ static esp_err_t http_event(esp_http_client_event_t *evt)
     return ESP_OK;
 }
 
-/* 民用历 -> unix 天，避免依赖 timegm */
-static long long days_from_civil(int y, int m, int d)
-{
-    y -= m <= 2;
-    const int      era = (y >= 0 ? y : y - 399) / 400;
-    const unsigned yoe = (unsigned)(y - era * 400);
-    const unsigned doy = (unsigned)((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1);
-    const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    return (long long)era * 146097 + (long long)doe - 719468;
-}
-
-/** 解析 "2026-10-29T23:30:00+08:00" / "...Z"，返回 UTC epoch 秒；失败返回 0 */
-static time_t parse_iso8601(const char *s)
-{
-    int Y, M, D, h, m, sec;
-    if (!s || sscanf(s, "%d-%d-%dT%d:%d:%d", &Y, &M, &D, &h, &m, &sec) != 6) {
-        return 0;
-    }
-    int off_min = 0;
-    const char *p = strrchr(s, '+');
-    if (!p) {
-        p = strrchr(s, '-');
-        /* '-' 只在 'T' 之后才可能是时区 */
-        if (p && p < strchr(s, 'T')) {
-            p = NULL;
-        }
-    }
-    if (p) {
-        int oh = 0, om = 0;
-        if (sscanf(p + 1, "%d:%d", &oh, &om) >= 1) {
-            off_min = (oh * 60 + om) * (p[0] == '-' ? -1 : 1);
-        }
-    }
-    const long long days = days_from_civil(Y, M, D);
-    const long long t = days * 86400LL + h * 3600 + m * 60 + sec - off_min * 60;
-    return (time_t)t;
-}
-
-static void url_encode(const char *s, char *out, size_t out_len)
-{
-    static const char *hex = "0123456789ABCDEF";
-    size_t o = 0;
-    for (; *s && o + 4 < out_len; s++) {
-        unsigned char c = (unsigned char)*s;
-        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-            (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~') {
-            out[o++] = (char)c;
-        } else {
-            out[o++] = '%';
-            out[o++] = hex[c >> 4];
-            out[o++] = hex[c & 0x0F];
-        }
-    }
-    out[o] = '\0';
-}
-
 static int cmp_due(const void *a, const void *b)
 {
     const vk_task_t *ta = (const vk_task_t *)a;
@@ -146,94 +91,11 @@ void vk_list_free(vk_list_t *list)
     list->capacity = 0;
 }
 
-static void copy_utf8(char *dst, size_t dst_len, const char *src)
-{
-    if (!src) {
-        dst[0] = '\0';
-        return;
-    }
-    size_t n = strlen(src);
-    if (n >= dst_len) {
-        n = dst_len - 1;
-        /* 不要把多字节字符截断 */
-        while (n > 0 && ((unsigned char)src[n] & 0xC0) == 0x80) {
-            n--;
-        }
-    }
-    memcpy(dst, src, n);
-    dst[n] = '\0';
-}
-
-static int parse_page(vk_list_t *list, const char *json, int *total_pages)
-{
-    cJSON *root = cJSON_Parse(json);
-    if (!root) {
-        return -1;
-    }
-
-    /*
-     * v2 返回分页信封 {"items":[...],"total":N,"total_pages":M}；
-     * 兼容 v1 的裸数组形式。
-     */
-    cJSON *items = root;
-    if (cJSON_IsObject(root)) {
-        const cJSON *tp = cJSON_GetObjectItemCaseSensitive(root, "total_pages");
-        if (total_pages) {
-            *total_pages = cJSON_IsNumber(tp) ? tp->valueint : 0;
-        }
-        items = cJSON_GetObjectItemCaseSensitive(root, "items");
-    }
-    if (!cJSON_IsArray(items) && !cJSON_IsNull(items) && items != NULL) {
-        cJSON_Delete(root);
-        return -1;
-    }
-    int parsed = 0;
-    const cJSON *it = NULL;
-    cJSON_ArrayForEach(it, items)
-    {
-        parsed++;
-        if (list->count >= list->capacity) {
-            list->truncated = true;
-            continue;
-        }
-        const cJSON *due    = cJSON_GetObjectItemCaseSensitive(it, "due_date");
-        const cJSON *title  = cJSON_GetObjectItemCaseSensitive(it, "title");
-        const cJSON *done   = cJSON_GetObjectItemCaseSensitive(it, "done");
-        const cJSON *prio   = cJSON_GetObjectItemCaseSensitive(it, "priority");
-
-        if (!cJSON_IsString(due) || !due->valuestring) {
-            continue;
-        }
-        if (strncmp(due->valuestring, "0001-01-01", 10) == 0) {
-            continue;   /* Vikunja 的"无日期"占位值 */
-        }
-        time_t epoch = parse_iso8601(due->valuestring);
-        if (epoch <= 0) {
-            continue;
-        }
-
-        vk_task_t *t = &list->items[list->count++];
-        copy_utf8(t->title, sizeof(t->title),
-                  cJSON_IsString(title) ? title->valuestring : "");
-        t->due_epoch = epoch;
-        t->done      = cJSON_IsTrue(done);
-        t->priority  = cJSON_IsNumber(prio) ? (uint8_t)prio->valueint : 0;
-
-        /* due_date 字符串是用户本地时区，直接取字符即可 */
-        memcpy(t->due_md, due->valuestring + 5, 5);   /* MM-DD */
-        t->due_md[5] = '\0';
-        memcpy(t->due_hm, due->valuestring + 11, 5);  /* HH:MM */
-        t->due_hm[5] = '\0';
-    }
-    cJSON_Delete(root);
-    return parsed;
-}
-
 esp_err_t vk_fetch(vk_list_t *list, const char *base, const char *token,
                    const char *filter, char *err, size_t err_len)
 {
     char filter_enc[512];
-    url_encode(filter, filter_enc, sizeof(filter_enc));
+    vk_url_encode(filter, filter_enc, sizeof(filter_enc));
     list->count     = 0;
     list->truncated = false;
     int total_pages = 0;
@@ -278,7 +140,7 @@ esp_err_t vk_fetch(vk_list_t *list, const char *base, const char *token,
             return (e != ESP_OK) ? e : ESP_ERR_INVALID_RESPONSE;
         }
 
-        int parsed = parse_page(list, body.buf ? body.buf : "[]", &total_pages);
+        int parsed = vk_parse_page(list, body.buf ? body.buf : "[]", &total_pages);
         free(body.buf);
         if (parsed < 0) {
             snprintf(err, err_len, "JSON 解析失败 (page %d)", page);

@@ -13,6 +13,7 @@ idf_component_register(
         "font_cjk16.c"
         "canvas.c"
         "vikunja.c"
+        "vikunja_parse.c"
         "net.c"
         "ui.c"
     INCLUDE_DIRS "."

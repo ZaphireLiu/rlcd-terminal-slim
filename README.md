@@ -98,7 +98,8 @@ main/
   canvas.c          1bpp 画布、点线矩形、UTF-8 文本绘制
   font.c            字形查找、UTF-8 解码
   font_cjk16.h      生成的点阵字体（勿手改）
-  vikunja.c         HTTP + cJSON 拉取与排序
+  vikunja.c         HTTP 拉取、分页与排序
+  vikunja_parse.c   响应解析（ISO8601 / URL 编码 / v1+v2 信封）
   net.c             WiFi / SNTP
   ui.c              界面布局
 tools/
@@ -107,7 +108,7 @@ tools/
   preview_ui.py     用样例数据渲染整套界面，见 docs/ui-preview.png
   sample_tasks.json 预览用虚构任务
   build.sh          一键 build / flash / monitor / test
-  hosttest/         主机侧单元测试（INI / 配置映射，gcc 直接跑）
+  hosttest/         主机侧单元测试（INI / 配置映射 / Vikunja 解析）
 ```
 
 生成字体（换字号或换字体时）：

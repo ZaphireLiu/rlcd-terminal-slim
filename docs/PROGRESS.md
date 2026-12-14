@@ -196,6 +196,26 @@ I (608967) app: next refresh in 600s (retries=0)
   可能早于校时完成，底栏时间靠 `time_ok` 兜底。
 - 连续运行 10 分钟：无 assert / 重启 / 重复 `fetch start`。
 
+## 0.7 主机测试覆盖 Vikunja 解析（2026-12-14）
+
+把纯解析逻辑从 `vikunja.c` 抽到 `main/vikunja_parse.c/h`，与 HTTP 解耦，新增
+`tools/hosttest/vikunja_parse_test.c`：
+
+| 覆盖点 | 内容 |
+| --- | --- |
+| v2 分页信封 | `{items,total_pages}` 解析、`total_pages` 透出 |
+| v1 兼容 | 裸数组不修改 `total_pages` |
+| 日期过滤 | 无 due_date / `0001-01-01` / 非法日期都不入列表 |
+| 容量上限 | 满容量时 `truncated=true`，`parsed` 仍计全量 |
+| 标题截断 | ASCII 95 字符、中文按 UTF-8 边界截断 |
+| 类型异常 | `title` 非字符串、`done` 非布尔、`priority` 非数字都有兜底 |
+| ISO8601 | `Z` / `+08:00` / `-05:30` 等价；非法月日、平年 2-29 返回 0 |
+| URL 编码 | 空格、`>`、UTF-8 字节，小缓冲仍以 NUL 结尾 |
+
+顺带修了一个真实缺陷：`2026-13-01T00:00:00Z` 这种「数字合法但日期不存在」的值
+以前会被当成有效任务（月 13 也能算出 epoch），现在 `vk_parse_iso8601()` 返回 0，
+该任务被跳过。
+
 ## 1. 当前状态
 
 | 环节 | 状态 |

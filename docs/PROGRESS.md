@@ -1,15 +1,20 @@
-# 进度记录 · Vikunja 待办显示器
+# 进度记录 · Vikunja 待办 & 消息终端
 
-> 目标：在 ESP32-S3-RLCD-4.2 上用原生 ESP-IDF 实现 Vikunja 待办显示器，
-> 按 due date 升序显示所有设置了 due date 的任务。
-> 截止：北京时间 2026-10-29 08:45
+> 在 ESP32-S3-RLCD-4.2 上用原生 ESP-IDF 实现：按 due date 升序显示 Vikunja 任务，
+> 支持项目切换、ntfy 横幅、底栏统计与天气；可通过 WiFi 直连或 USB PC agent 取数。
+> 原 2026-10-29 的交付截止已过，项目转入持续迭代；当前处于 **T1/T1.5 代码完成、待现场验收** 阶段。
 
-最后更新：**2026-12-15（T1.5 PC agent 代码完成并完成 USB 实机日志验证）**
+最后更新：**2026-12-15（文档整理：同步当前状态与待验收项）**
 
 ![界面预览](ui-preview.png)
 
 > 预览图由 `tools/preview_ui.py` 用同一份点阵字体和同一套布局参数在 PC 上渲染，
 > 与固件 `main/ui.c` 一一对应（数据为虚构样例，非真实任务）。
+> **注意：该图尚未同步 M1b/M2 后的项目表头和新底栏（页码/共 due/未完成/今日/逾期 + 右侧天气），
+> 待现场验收时重新生成。**
+
+> 下面第 0.x 节按时间顺序记录开发过程与当时的实测，术语/布局可能已被后续里程碑取代；
+> **当前实现与待验收状态以第 1 节为准**。
 
 ## 0. 08:30 之后的三处修正
 
@@ -457,53 +462,79 @@ I app: next refresh in 600s (retries=0)
 
 ## 1. 当前状态
 
-| 环节 | 状态 |
+### 代码状态
+
+| 模块 | 状态 |
 | --- | --- |
-| ESP-IDF v5.5.5 工具链 | ✅ 已装（`~/esp/esp-idf`，`~/.espressif` 3.9GB） |
-| 固件编译 | ✅ 通过，`build/rlcd-terminal-slim.bin` 1.4MB（8MB app 分区用 17%） |
-| 烧录 + 启动 | ✅ `/dev/ttyACM0` 烧录成功，串口日志正常，PSRAM 8MB 识别成功 |
-| ST7305 初始化 | ✅ 串口打出 `rlcd: ST7305 ready, 400x300`，初始化序列与官方逐字节一致 |
-| 上屏显示效果 | ⏳ **待你肉眼确认**（远程无法看到屏幕；用的是官方同款驱动+映射） |
-| WiFi 联网 & 拉取任务 | ✅ 已用实际热点实测：拿到局域网 IP，SNTP 同步，拉到 49 条任务 |
-| Vikunja API | ✅ 已用 Linux 侧 curl 验证：49 条有 due date 的任务 |
+| ESP-IDF v5.5.5 工具链 | ✅ 已装 |
+| 固件编译 / 烧录 | ✅ `tools/build.sh build/flash` 可用；ST7305、PSRAM、按键启动正常 |
+| M0.5 基础重构 | ✅ 代码完成（key/fetch/app_config/ui 拆分） |
+| M1a 配置与配网 | ✅ NVS + SoftAP，串口/手机端到端已验证 |
+| M1b 项目切换 | ✅ 代码完成；`project_id=3` 实机拉取已验证，多项目按键待现场 |
+| M1c ntfy 横幅 | ✅ 代码完成，公共 ntfy 与现场 TTL 流程验证过 |
+| M2 底栏统计 + 天气 | ✅ 代码完成；实机日志验证了计数、天气、任务刷新；屏幕视觉待现场 |
+| T1.5 PC agent | ✅ 代码完成；USB 实机日志验证了任务/计数/天气/心跳/离线/通知路径；Windows 待现场 |
+| 屏幕最终视觉 | ⏳ **待现场肉眼确认**（远程只能看串口日志） |
+| 现场交互验收 | ⏳ **待现场**（翻页、长按、多项目切换、拔插、睡眠恢复等） |
+
+主机测试与构建：
+
+- 固件：`./tools/build.sh test`（含 `usb_proto_test`）、`./tools/build.sh build` 均通过
+- agent：`go test ./...`、`go vet ./...`、Windows 交叉编译均通过
+- 板子当前已恢复为 WiFi 配置并运行正式固件；USB 模式需在配网 JSON 里设 `"link": "usb"`
+
+### 待现场验收（汇总）
+
+完整细节见第 0.3、0.10、0.11、0.12 节；这里只列现场必须确认的项目：
+
+- [ ] 屏幕视觉：列表/表头/底栏/横幅/天气，以及 `PC 离线` 覆盖
+- [ ] BOOT 短按翻页、长按刷新；刷新中翻页；连按 20 次
+- [ ] 3 个项目 KEY 循环切换、长按回第一项、无任务项目文案、重启回第一项
+- [ ] 失败/恢复路径：断网、切换后失败、恢复网络补刷、路由器恢复后断电重启
+- [ ] 连续运行 ≥ 30 分钟
+- [ ] USB：Windows 串口枚举/重连、拔插 10 次、PC 睡眠 5 分钟后恢复
+- [ ] USB：真实 ntfy 消息端到端、`PC 离线` 显示与恢复
+- [ ] 按键测试模式（电平/抖动/波形）
 
 ## 2. 已完成的工作
 
 ### 文档与硬件准备
-- 读了官方三篇文档：产品页、ESP-IDF 开发页、相关资料页；
-- 从 `gitee.com/waveshare/ESP32-S3-RLCD-4.2` 拉到官方示例（324MB），
-  确认屏幕驱动是 **ST7305**，从中取出初始化序列、引脚和 1bpp 竖排块映射算法；
-- 实测芯片：ESP32-S3 QFN56 v0.2 / 16MB Flash / 8MB Octal PSRAM / MAC `14:c1:9f:59:c8:78`。
+- 阅读官方文档并确认屏幕驱动为 **ST7305**，从官方示例提取初始化序列、引脚和 1bpp 映射算法；
+- 实测芯片：ESP32-S3 QFN56 v0.2 / 16MB Flash / 8MB Octal PSRAM。
 
-### 固件（`main/`，约 1100 行 C）
+### 固件（`main/`）
 | 文件 | 作用 |
 | --- | --- |
-| `rlcd.c/h` | ST7305 驱动：SPI3@10MHz、DC/CS/RST 控制、85 条初始化命令、1bpp 竖排块转换、整屏刷新 |
-| `canvas.c/h` | 1bpp 行优先画布（400x300）、点/线/矩形、UTF-8 文本、中划线、超宽省略号 |
-| `font.c/h` + `font_cjk16.c/h` | 16px 单色点阵：ASCII(DejaVuSans) + GB2312(DroidSansFallback)，7500 字形 / 235KB，二分查找 |
-| `vikunja.c/h` | HTTPS 拉取（cert bundle）、cJSON 解析、ISO8601→epoch（自写 days_from_civil）、排序、分页 |
-| `net.c/h` | WiFi STA（断线重连）、SNTP（aliyun/npool/pool） |
-| `ui.c/h` | 布局：表头（日期+星期）、10 行任务、底栏（总数/页码/更新时间/IP） |
-| `main.c` | 启动流程、刷新循环、BOOT 键翻页/长按刷新 |
+| `rlcd.c/h` + `canvas.c/h` + `font*` | ST7305 驱动、1bpp 画布、16px 点阵字体（ASCII + GB2312） |
+| `vikunja.c/h` + `vikunja_parse.c/h` | HTTPS 拉取、v2 分页信封、ISO8601、任务解析（可主机测试） |
+| `ntfy.c/h` + `ntfy_parse.c/h` | ntfy 轮询与元数据/TTL/优先级选择（WiFi 模式） |
+| `weather.c/h` + `weather_parse.c/h` | Open-Meteo 天气（WiFi 模式） |
+| `key.c/h` + `ui.c/h` + `main.c` | 按键事件、列表/消息渲染、100ms tick 主循环 |
+| `app_config.c/h`、`config_store.c/h`、`config_json.c/h`、`provision.c/h` | 配置加载、NVS 持久化、配网 JSON 校验、SoftAP 页面 |
+| `usb_proto.c/h` + `usb_link.c/h` | USB 帧编解码与 agent 协议任务（T1.5） |
+| `debug_serial.c`、`keytest.c` | 串口调试入口（默认关闭）、按键测试模式 |
+
+### PC agent（`agent/`，Go）
+- `cmd/rlcd-agent` + `internal/{proto,config,vikunja,ntfy,weather,seriallink,agent}`；
+- 单 exe，支持 Windows/Linux 交叉编译；复用配网 JSON（忽略 WiFi 字段）。
 
 ### 工具（`tools/`）
-- `genfont.py`：从 TTF 生成 1bpp 字体（`font_cjk16.h` + `.c`），支持多字体回退；
-- `preview_ui.py` / `preview.py`：PC 端渲染预览，烧板前先肉眼看版式；
-- `build.sh`：一键 build/flash/monitor；
-- `sample_tasks.json`：预览用虚构样例。
+- `genfont.py`、`preview_ui.py` / `preview.py`、`build.sh`、`sample_tasks.json`；
+- `tools/hosttest/`：INI/settings/vikunja/ntfy/config_json/weather/usb_proto 主机测试。
 
 ## 3. 关键设计
 
 1. **不用 LVGL**：屏幕是 1bpp 单色，LVGL 要改 `LV_COLOR_DEPTH=1` 再做中文字库转换，
    两套工具链成本高于自写 300 行画布；自写还能完全控制"方块/✓/! 标记 + 中划线"这些细节。
-2. **中文字体编译进 flash**：235KB 位图放 flash（`const`），运行时只做二分查找，
-   不占 RAM；PSRAM 只用来放画布（15KB）和任务数组（约 28KB）。
+2. **中文字体编译进 flash**：约 315KB 位图放 flash（`const`），运行时只做二分查找，
+   不占 RAM；PSRAM 用来放画布（15KB）、任务数组和 USB 帧缓冲。
 3. **筛选交给服务端**：`filter=due_date > 1970-01-02` + `sort_by=due_date&order_by=asc`，
    单页 50 条 62KB；客户端再按 epoch 重排兜底。
-4. **"所有有 due date 的任务"**（需求原文）：已完成的也在列表里，用 `✓` + 中划线标出；
-   想只看未完成 → `idf.py menuconfig` → *Vikunja Todo Display* → *Hide completed tasks*。
-5. **密钥隔离**：WiFi 与 token 在 `main/secrets.h`（`.gitignore` 已忽略），
-   仓库里只有 `secrets.h.example`。
+4. **已完成任务一律不显示**：服务端 filter 固定追加 `done = false`，界面只处理未完成任务。
+5. **密钥隔离**：实际 WiFi/token 在 `main/secrets.h` 或 NVS；仓库只提交示例，
+   agent 使用 `.gitignore` 的配网 JSON。
+6. **数据源可切换**：`link=wifi` 由板子自己跑 HTTPS/ntfy/天气；`link=usb` 由 PC agent 供数，
+   板子只保留解析/显示与心跳超时逻辑。
 
 ## 4. 验证过的东西（不靠猜）
 
@@ -517,16 +548,32 @@ I app: next refresh in 600s (retries=0)
 | TLS 根证书 | 检查服务器证书链（YE1 ← Root YE ← ISRG Root X2 ← X1），并在 IDF `cacrt_all.pem` 中检索 | 含 ISRG Root X2，理论可通过校验 |
 | 固件启动 | 串口抓日志 | PSRAM 8MB OK、ST7305 ready、无 assert/重启 |
 
-## 5. 现在怎么用 / 已知问题
+## 5. 现在怎么用
 
-已经用你的 WiFi 烧好并在跑，开机自动：
+### WiFi 模式（默认）
 
-1. 连 WiFi → 拿 IP → SNTP 校时（约 2s）
-2. 拉 `due_date` 存在的任务（约 4s），按 due date 升序显示
-3. 每 600 秒刷新；**BOOT 短按翻页、长按 ≥0.8s 立即刷新**
-4. 已完成的任务默认不显示（`CONFIG_APP_HIDE_DONE=y`）；想看全部就改成 `n` 重新编译
+1. 连 WiFi → 拿 IP → SNTP 校时
+2. 拉当天任务 + 项目未完成计数，按 due date 升序显示
+3. 每 600 秒刷新；失败快重试 15s → 30s → 600s
+4. **BOOT 短按翻页，长按 ≥0.8s 立即刷新**
+5. 配了多个项目时：**KEY 短按切下一个项目，长按 ≥0.8s 回第一项**
+6. 底栏：`页码 共due/未完成 今日 逾期`，右侧天气（`info_box=1` 时）
+7. ntfy 横幅显示在列表与底栏之间
 
-如果改完配置要重烧：
+### USB 模式（T1.5）
+
+1. 配网 JSON 设 `"link": "usb"` 并写入 NVS
+2. PC 上运行 `agent/`（详见 `agent/README.md`）：
+   ```bash
+   cd agent
+   go build -o dist/rlcd-agent ./cmd/rlcd-agent
+   ./dist/rlcd-agent -config ../render/provision.json
+   ```
+3. 板子跳过 WiFi/SNTP，等待 agent 的 `hello/ping`；agent 负责任务、ntfy、天气和时间同步
+4. 30s 没有 agent 帧时底栏右侧显示 `PC 离线`，旧任务保留
+5. agent 占用串口时先停止它再 `idf.py flash/monitor`
+
+### 重新烧录
 
 ```bash
 cd <项目目录>
@@ -534,6 +581,12 @@ cd <项目目录>
 # 或者分两步：
 ./tools/build.sh build && ./tools/build.sh flash
 ```
+
+已知说明：
+
+- 屏幕视觉仍需现场确认；远程只能看到串口日志。
+- `render/provision.json` 是本地真实配置，已被 `.gitignore` 忽略。
+- `debug_serial` 打开时会跳过 USB 协议任务，避免两个任务同时读 stdin。
 
 ## 6. 踩坑记录（环境相关）
 
@@ -561,22 +614,27 @@ cd <项目目录>
 
 - [`PLAN_Roadmap.md`](PLAN_Roadmap.md)：**开发路线图**——T1（待办 + 消息终端）到 T2（多应用）的
   已定决策、里程碑、改动清单与验收标准。后续开发以它为准。
+- [`../agent/README.md`](../agent/README.md)：PC agent 的构建、运行与串口注意事项。
 - [`PLAN_T1Scope.md`](PLAN_T1Scope.md)：T1 是否保留 ntfy 通知、采用哪种通知形态的决策对照表，
   附各方案对配置字段与工期的影响。
 - [`ntfy-evaluation.md`](ntfy-evaluation.md)：ntfy 通知接入的方案评估、实测单次请求字节数、
-  月度流量（5min Vikunja + 1min ntfy ≈ 427MB/月）、功耗换算、双板模式设计建议。
-  结论已归档：**5min 轮询 + 弹窗 + 未读徽标**。
+  月度流量、功耗换算、双板模式设计建议。**评估时的弹窗/未读徽标结论已被后续决策取代**：
+  T1 最终采用单行横幅，T1.5 USB 模式使用长连接（见 `PLAN_T1Scope.md` 与本文 0.8/0.12）。
 - [`sd-config-plan.md`](sd-config-plan.md)：SD 卡配置的历史方案（已归档，
   当前实现为 NVS + SoftAP，见本文第 0.9 节）。
 - [`SETTINGS.INI.example`](SETTINGS.INI.example)：旧 INI 字段示例（已归档）。
 - [`ref/`](ref/)：板卡硬件参考资料（引脚表、顶部按键方向、电源/烧录、官方链接）。
 
-## 7. 待办 / 可加分项
+## 7. 后续待办
 
-- [ ] 拿到 WiFi 后烧录验证联网 + 上屏真实数据
-- [ ] （可选）把 WiFi/token 改成 SoftAP 配网页写 NVS，免重新编译
-- [ ] （可选）BOOT 短按翻页已实现，可再加"长按强制刷新"的屏幕提示
-- [ ] （可选）按优先级/项目名加侧边色块（单色屏只能用图形/符号区分）
+- [ ] 现场验收：见第 1 节汇总与第 0.10/0.11/0.12 节清单
+- [ ] 重新生成 `docs/ui-preview.png`，同步 M1b 表头与 M2 底栏
+- [ ] 清理 `PLAN_Roadmap.md` 中与 `PROGRESS.md` 不同步的验收 checkbox
+- [ ] T2 app 框架：先定多应用切换交互，再实现 `app_t` / overlay
+- [ ] 打壳：外壳、供电、静态电流实测与续航估算
+- [ ] saved filter：已评估，暂缓
+- [ ] （可选）按键测试模式现场波形确认
+- [ ] （可选）按优先级/项目名加侧边标记（单色屏只能用图形/符号区分）
 
 ## 8. 安全说明
 

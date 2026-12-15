@@ -134,6 +134,7 @@ idf.py -p /dev/ttyACM0 flash monitor
 - `docs/PLAN_Roadmap.md`：**开发路线图**（M0.5 → T2 的已定决策、里程碑、验收标准；当前事实来源）
 - `docs/PLAN_T1Scope.md`：T1 通知方案的决策对照表（已定：横幅，不做弹窗）
 - `docs/PROGRESS.md`：开发进度、踩坑、验证记录
+- `agent/README.md`：PC agent 构建与运行说明
 - `docs/ntfy-evaluation.md`：ntfy 通知接入的实测数据与取舍依据（结论已归档）
 - `docs/sd-config-plan.md`：SD 卡配置方案（已归档，改用 NVS + SoftAP）
 - `docs/SETTINGS.INI.example`：旧 INI 示例（已归档）

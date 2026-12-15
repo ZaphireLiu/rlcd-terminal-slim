@@ -18,6 +18,11 @@ SETTINGS.INI
 # 渲染预览图（临时对比用，不入库）
 render/
 
+# PC agent 构建产物 / 本地配置
+agent/dist/
+agent/provision.json
+*.exe
+
 # Python 缓存
 __pycache__/
 *.pyc

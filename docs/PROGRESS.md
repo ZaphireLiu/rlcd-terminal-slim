@@ -4,7 +4,7 @@
 > 按 due date 升序显示所有设置了 due date 的任务。
 > 截止：北京时间 2026-10-29 08:45
 
-最后更新：**2026-12-15（M2 底栏信息位与天气代码完成）**
+最后更新：**2026-12-15（T1.5 PC agent 代码完成并完成 USB 实机日志验证）**
 
 ![界面预览](ui-preview.png)
 
@@ -423,6 +423,37 @@ I app: next refresh in 600s (retries=0)
 - [ ] 断网/天气接口失败：任务列表与刷新周期不受影响，保留上一条天气
 - [ ] 超大数字/长天气文案：左侧页码不被截断，右侧出现 `…`
 - [ ] 项目切换后未完成数与今日/逾期随当前项目更新
+
+## 0.12 T1.5 PC agent（2026-12-15）
+
+板子新增 `link=usb` 数据源；PC 端同仓库 `agent/` 是 Go 单 exe（Linux/Windows 交叉编译均通过）。
+
+| 模块 | 内容 |
+| --- | --- |
+| `main/usb_proto.c/h` | 帧编解码 `\x02<ASCII len>\x03<payload>\n`；主机测试覆盖分片、日志/垃圾流、坏帧恢复 |
+| `main/usb_link.c/h` | USB 协议任务：字节流 `read()` 分帧（不用 `fgets`）、ping/hello 校时、tasks 复用 `vk_parse_page`、sys 天气、notify（含过期）、30 s 心跳超时 |
+| `main/fetch.c/h` | 按 `cfg->link` 分发 WiFi/USB；新增 `fetch_cancel_pending/link_online/poll_weather/poll_notify` |
+| `main/main.c` | `link=usb` 跳过 WiFi/SNTP；在线状态切换触发重发 sub；底栏右侧离线覆盖 `PC 离线`；通知过期按 tick 清理 |
+| `agent/` | Go module：`proto`（帧编解码+日志解析）、`config`（宽松读配网 JSON，忽略 WiFi）、`vikunja`（任务+未完成计数）、`ntfy`（长连接+元数据/TTL/优先级选择）、`weather`（Open-Meteo）、`seriallink`（自动枚举/重连 USB Serial-JTAG）、`agent` 编排 |
+| 协议 | agent→板：`hello` / `ping` / `tasks` / `notify` / `sys`；板→agent：`ready` / `sub` / `pong` |
+
+验证（不接板 / 远程串口）：
+
+- [x] 固件 `./tools/build.sh test`（含 `usb_proto_test`）全部通过；`idf.py build` 无 warning
+- [x] agent `go test ./...` 全部通过；`GOOS=windows GOARCH=amd64 go build` 通过
+- [x] 实机 USB 模式（临时用 debug_serial 写入 `link=usb` 配置后刷回正式固件）：
+  - 日志出现 `usblink: agent online` → `app: pc agent online, request tasks now` → `sub project_id=3 gen=0`
+  - agent 拉取任务/计数成功：`tasks project=3 gen=0: 1 items, total=1 undone=1 (238ms)`
+  - 板子日志：`tasks result: gen=0 err=ESP_OK tasks=1 total=1 undone=1` → `refreshed: 1 tasks`
+  - 天气经 agent 下发：agent `weather: 阴 -1°/-6°` → 板子 `app: weather updated: 阴 -1°/-6°`
+  - ntfy 长连接 `ntfy stream connected`
+  - 停 agent 30 s 后板子 `W app: pc agent offline`；重启 agent 后自动恢复 `pc agent online` + 重新拉取任务
+  - 通过串口注入 `ping` + `notify` 帧：`app: banner: 测试横幅` → 到期 `app: banner expired`
+- 验证完成后已将 NVS 配置恢复为原 WiFi 配置并刷回正式固件（debug serial 关闭）；
+  `debug_serial` 打开时会跳过 USB 协议任务避免两个任务同时读 stdin
+- [ ] Windows 实机串口枚举/重连、物理拔插 10 次、PC 睡眠 5 min 后恢复（待现场）
+- [ ] 屏幕视觉：底栏 `PC 离线` 覆盖、回车后天气恢复、USB 模式任务渲染与 WiFi 一致（远程看不到）
+- [ ] USB 模式下 KEY 切项目（板子已发 `sub` 逻辑已复用，但只有 1 个项目，未现场按键验证）
 
 ## 1. 当前状态
 

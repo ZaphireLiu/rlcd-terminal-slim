@@ -44,6 +44,7 @@ static char       s_weather[64];   /* 天气文案，跨刷新保留 */
 static int        s_proj_idx;      /* 当前项目索引，不持久化；开机回 0 */
 static uint32_t   s_gen;           /* 请求代际：切换项目时递增，旧结果作废 */
 static int        s_undone_total = -1;   /* 项目内全部未完成数；-1 = 未知 */
+static int64_t    s_banner_expires;      /* USB 模式通知过期时间；0 = 无过期 */
 
 #define WEATHER_OK_MS    (30 * 60 * 1000LL)
 #define WEATHER_RETRY_MS (5 * 60 * 1000LL)
@@ -210,49 +211,56 @@ void app_main(void)
     s_ui.project_count = cfg->project_count;
     s_ui.total_undone = s_undone_total;
 
-    const bool was_wifi_failed = (prov == CFG_PROV_WIFI_FAILED);
-    const int  attempts = was_wifi_failed ? 1 : 3;
-    bool connected = false;
-    for (int attempt = 1; attempt <= attempts && !connected; attempt++) {
-        char line[32];
-        snprintf(line, sizeof(line), "第 %d/%d 次", attempt, attempts);
-        ui_render_message("正在连接 WiFi ...", cfg->wifi_ssid, line, NULL);
-        ESP_LOGI(TAG, "wifi ssid=%s attempt %d/%d", cfg->wifi_ssid, attempt, attempts);
-        connected = net_wifi_connect(cfg->wifi_ssid, cfg->wifi_pass, 30) == ESP_OK;
-    }
-    if (!connected) {
-        if (was_wifi_failed) {
-            /* 上一次失败后的那一次重试也没成功：进 AP，但保留 reason=2，
-             * 断电重启时还会再给 STA 一次机会 */
-            ESP_LOGW(TAG, "wifi retry after failure failed, entering AP");
-            ui_render_message("WiFi 连接失败", "进入配网模式",
-                              "手机连接后重新配置", NULL);
-            vTaskDelay(pdMS_TO_TICKS(1500));
-            provision_run(cfg);   /* 不返回 */
-        } else {
-            ESP_LOGE(TAG, "wifi failed, provisioning after reboot");
-            config_store_set_provisioning_reason(CFG_PROV_WIFI_FAILED);
-            ui_render_message("WiFi 连接失败", "正在重启进入配网模式",
-                              "手机连接后重新配置", NULL);
-            vTaskDelay(pdMS_TO_TICKS(1500));
-            esp_restart();
+    const bool usb_mode = cfg->link == CFG_LINK_USB;
+    if (!usb_mode) {
+        const bool was_wifi_failed = (prov == CFG_PROV_WIFI_FAILED);
+        const int  attempts = was_wifi_failed ? 1 : 3;
+        bool connected = false;
+        for (int attempt = 1; attempt <= attempts && !connected; attempt++) {
+            char line[32];
+            snprintf(line, sizeof(line), "第 %d/%d 次", attempt, attempts);
+            ui_render_message("正在连接 WiFi ...", cfg->wifi_ssid, line, NULL);
+            ESP_LOGI(TAG, "wifi ssid=%s attempt %d/%d", cfg->wifi_ssid, attempt, attempts);
+            connected = net_wifi_connect(cfg->wifi_ssid, cfg->wifi_pass, 30) == ESP_OK;
         }
-    }
-    if (was_wifi_failed) {
-        ESP_LOGI(TAG, "wifi recovered, clearing provisioning flag");
-        config_store_set_provisioning_reason(CFG_PROV_NONE);
-    }
+        if (!connected) {
+            if (was_wifi_failed) {
+                /* 上一次失败后的那一次重试也没成功：进 AP，但保留 reason=2，
+                 * 断电重启时还会再给 STA 一次机会 */
+                ESP_LOGW(TAG, "wifi retry after failure failed, entering AP");
+                ui_render_message("WiFi 连接失败", "进入配网模式",
+                                  "手机连接后重新配置", NULL);
+                vTaskDelay(pdMS_TO_TICKS(1500));
+                provision_run(cfg);   /* 不返回 */
+            } else {
+                ESP_LOGE(TAG, "wifi failed, provisioning after reboot");
+                config_store_set_provisioning_reason(CFG_PROV_WIFI_FAILED);
+                ui_render_message("WiFi 连接失败", "正在重启进入配网模式",
+                                  "手机连接后重新配置", NULL);
+                vTaskDelay(pdMS_TO_TICKS(1500));
+                esp_restart();
+            }
+        }
+        if (was_wifi_failed) {
+            ESP_LOGI(TAG, "wifi recovered, clearing provisioning flag");
+            config_store_set_provisioning_reason(CFG_PROV_NONE);
+        }
 
-    ui_render_message("正在同步时间 ...", net_ip_str(), NULL, NULL);
-    net_time_sync(15);
+        ui_render_message("正在同步时间 ...", net_ip_str(), NULL, NULL);
+        net_time_sync(15);
 
-    /* 首次连接也会触发 GOT_IP，先吃掉这个事件，避免开机重复拉一次 */
-    net_take_reconnect_event();
+        /* 首次连接也会触发 GOT_IP，先吃掉这个事件，避免开机重复拉一次 */
+        net_take_reconnect_event();
+    } else {
+        ESP_LOGI(TAG, "link=usb, waiting for PC agent");
+        ui_render_message("正在等待 PC ...", "请启动 PC 端 agent", NULL, NULL);
+    }
 
     fetch_init();
 
+    s_ui.offline = usb_mode;
     s_ui.time_ok = net_time_valid();
-    s_ui.ip      = net_ip_str();
+    s_ui.ip      = usb_mode ? "" : net_ip_str();
 
     int     retries       = 0;
     int64_t next_fetch_ms = now_ms();
@@ -261,12 +269,67 @@ void app_main(void)
     int64_t next_weather_ms = 0;   /* 0 = 首次拉取时顺带更新天气 */
     bool    want_refresh  = false;
     bool    first_fetch   = true;
+    bool    link_online   = !usb_mode;
 
     ESP_LOGI(TAG, "weather: %s",
-             app_config_weather_enabled(cfg) ? "enabled" : "disabled");
+             usb_mode ? (app_config_weather_enabled(cfg) ? "via agent" : "disabled")
+                      : (app_config_weather_enabled(cfg) ? "enabled" : "disabled"));
 
     for (;;) {
         const int64_t now = now_ms();
+        bool dirty_render = false;
+
+        /* USB 模式：同步时间有效性、在线状态与异步天气/通知 */
+        if (usb_mode) {
+            const bool online = fetch_link_online();
+            if (online != link_online) {
+                link_online = online;
+                s_ui.offline = !online;
+                fetch_cancel_pending();
+                if (online) {
+                    ESP_LOGI(TAG, "pc agent online, request tasks now");
+                    retries       = 0;
+                    next_fetch_ms = now;
+                } else {
+                    ESP_LOGW(TAG, "pc agent offline");
+                }
+                if (s_ui.mode == UI_MODE_LIST && !s_ui.stale) {
+                    dirty_render = true;
+                }
+            }
+
+            char wbuf[64];
+            if (fetch_poll_weather(wbuf, sizeof(wbuf))) {
+                snprintf(s_weather, sizeof(s_weather), "%s", wbuf);
+                ESP_LOGI(TAG, "weather updated: %s",
+                         s_weather[0] ? s_weather : "(empty)");
+                dirty_render = true;
+            }
+            char nbuf[128];
+            int64_t nexp = 0;
+            if (fetch_poll_notify(nbuf, sizeof(nbuf), &nexp)) {
+                snprintf(s_banner, sizeof(s_banner), "%s", nbuf);
+                s_banner_expires = nexp;
+                ESP_LOGI(TAG, "banner: %s", s_banner[0] ? s_banner : "(empty)");
+                dirty_render = true;
+            }
+            if (s_banner[0] && s_banner_expires > 0 && net_time_valid() &&
+                time(NULL) >= s_banner_expires) {
+                s_banner[0] = '\0';
+                s_banner_expires = 0;
+                ESP_LOGI(TAG, "banner expired");
+                dirty_render = true;
+            }
+        }
+
+        const bool time_ok_now = net_time_valid();
+        if (time_ok_now != s_ui.time_ok) {
+            s_ui.time_ok = time_ok_now;
+            dirty_render = true;
+        }
+        if (dirty_render && s_ui.mode == UI_MODE_LIST && !s_ui.stale) {
+            ui_render(&s_ui);
+        }
 
         /* 按键：BOOT 翻页/刷新；KEY 切换项目/回默认项。都在独立任务里跑。 */
         key_event_t ev;
@@ -305,30 +368,34 @@ void app_main(void)
             next_fetch_ms = now;
         }
 
-        /* WiFi 重连后立刻补刷一次；时钟无效时顺便重试 SNTP */
-        if (net_take_reconnect_event()) {
-            ESP_LOGI(TAG, "wifi reconnected, refresh now");
-            retries       = 0;
-            next_fetch_ms = now;
-            if (!net_time_valid()) {
+        if (!usb_mode) {
+            /* WiFi 重连后立刻补刷一次；时钟无效时顺便重试 SNTP */
+            if (net_take_reconnect_event()) {
+                ESP_LOGI(TAG, "wifi reconnected, refresh now");
+                retries       = 0;
+                next_fetch_ms = now;
+                if (!net_time_valid()) {
+                    net_time_retry();
+                    time_retry_ms = now + 3600000;
+                }
+            }
+
+            /* 时间无效时每小时重启一次 SNTP */
+            if (!net_time_valid() && net_wifi_connected() && now >= time_retry_ms) {
                 net_time_retry();
                 time_retry_ms = now + 3600000;
             }
         }
 
-        /* 时间无效时每小时重启一次 SNTP */
-        if (!net_time_valid() && net_wifi_connected() && now >= time_retry_ms) {
-            net_time_retry();
-            time_retry_ms = now + 3600000;
-        }
-
-        /* 发起拉取 */
-        if (!fetch_busy() && now >= next_fetch_ms) {
+        /* 发起拉取（USB 模式等 agent 在线后才发 sub） */
+        const bool can_fetch = !usb_mode || link_online;
+        if (can_fetch && !fetch_busy() && now >= next_fetch_ms) {
             if (first_fetch) {
-                ui_render_message("正在获取任务 ...", cfg->vk_url, NULL, NULL);
+                ui_render_message("正在获取任务 ...",
+                                  usb_mode ? "PC agent" : cfg->vk_url, NULL, NULL);
                 first_fetch = false;
             }
-            const bool want_weather =
+            const bool want_weather = !usb_mode &&
                 app_config_weather_enabled(cfg) && now >= next_weather_ms;
             if (!fetch_request(&s_next, current_project_id(cfg), s_gen,
                                want_weather)) {
@@ -385,7 +452,7 @@ void app_main(void)
 
                 s_ui.updated_at = res.fetched_at;
                 s_ui.time_ok    = net_time_valid();
-                s_ui.ip         = net_ip_str();
+                s_ui.ip         = usb_mode ? "" : net_ip_str();
                 clamp_page();
                 s_ui.mode = UI_MODE_LIST;
                 ui_render(&s_ui);

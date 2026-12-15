@@ -205,7 +205,7 @@ static void render_list(const ui_state_t *st)
         snprintf(buf, sizeof(buf), "%d/%d 共%d",
                  st->page + 1, pages, total_due);
     }
-    footer_line(buf, st->weather);
+    footer_line(buf, st->offline ? "PC 离线" : st->weather);
 
     rlcd_blit(cv_buffer());
 }

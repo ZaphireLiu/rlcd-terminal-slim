@@ -26,6 +26,7 @@ typedef struct {
     const app_config_t *cfg;      /* 保留给后续配置相关渲染；可为 NULL */
     const char      *banner;      /* 单行横幅（ntfy），为空则不显示 */
     const char      *weather;     /* 底栏右侧信息位，为空则不显示 */
+    bool             offline;     /* USB 模式下 PC agent 离线：右侧覆盖显示 PC 离线 */
 
     /* 项目切换：project_count > 0 时启用，project_name 可为 NULL 表示不启用 */
     const char      *project_name;

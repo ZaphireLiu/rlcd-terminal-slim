@@ -33,6 +33,9 @@ ESP32-S3-RLCD-4.2（微雪 4.2" 全反射屏，400x300 单色）固件：定时�
 - 可选 ntfy 横幅：最近 24h 内按 priority/时间选一条，显示在列表与底栏之间（不做弹窗）
 - 配置存 NVS：首次开机进 SoftAP（`RLCD-xxxx`），手机打开 `192.168.4.1` 粘贴 JSON；
   开机按住 KEY 3 秒可清除配置重新配网
+- **USB PC agent 模式**（配网 JSON 里设 `"link": "usb"`）：板子通过 Type-C 的 USB CDC
+  接收任务/通知/天气，跳过 WiFi 和 SNTP；电脑端运行 `agent/` 里的 Go 程序，每 10 s 心跳，
+  30 s 无心跳底栏右侧显示 `PC 离线`（保留旧任务列表）
 - WiFi 连续失败会进入 AP；失败标记会让下次启动先重试一次 STA，
   避免路由器短暂故障导致屏幕永久停在配网模式
 - 配置来源与 IP 改走串口日志，不再占用底栏
@@ -84,6 +87,24 @@ KEY(GPIO18) 3 秒清除已保存的配置。配网提交的 JSON 形如：
 KEY 切换也不生效。`info_box=1` 时显示底栏右侧天气，必须同时提供 `weather_lat` /
 `weather_lon`（经纬度来自 Open-Meteo，无需 key，30 分钟更新一次）；`info_box=0`
 或省略则不拉天气。
+
+### PC agent（USB 模式）
+
+1. 配网 JSON 加 `"link": "usb"` 并写入板子 NVS（其余字段与 WiFi 模式相同；agent 会忽略 WiFi 字段）
+2. 编译并运行 `agent/`：
+
+```bash
+cd agent
+go build -o dist/rlcd-agent ./cmd/rlcd-agent
+./dist/rlcd-agent -config ../render/provision.json          # 自动枚举 USB 串口
+./dist/rlcd-agent -config ../render/provision.json -port COM3   # Windows / 手动指定
+
+# 在 Linux 上交叉编译 Windows 版
+GOOS=windows GOARCH=amd64 go build -o dist/rlcd-agent.exe ./cmd/rlcd-agent
+```
+
+3. agent 会转发板子日志（前缀 `[LOG]`）。agent 占用串口时不能同时 `idf.py monitor/flash`，烧录前先停 agent。
+4. 天气仍由 agent 按 `info_box/weather_*` 拉取 Open-Meteo；ntfy 使用长连接，延迟约 1 s。
 
 ### 按键测试模式
 

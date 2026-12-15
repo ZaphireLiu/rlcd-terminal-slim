@@ -19,6 +19,8 @@ idf_component_register(
         "ntfy_parse.c"
         "weather.c"
         "weather_parse.c"
+        "usb_proto.c"
+        "usb_link.c"
         "net.c"
         "ui.c"
     INCLUDE_DIRS "."

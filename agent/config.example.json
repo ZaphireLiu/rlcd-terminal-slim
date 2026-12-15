@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "wifi_ssid": "ignored-by-agent",
+  "wifi_pass": "ignored-by-agent",
+  "link": "usb",
+  "vk_url": "https://vikunja.example.com",
+  "vk_token": "tk_your_vikunja_token",
+  "vk_filter": "due_date > 1970-01-02",
+  "refresh_s": 600,
+  "projects": [
+    {"id": 1, "name": "项目名"}
+  ],
+  "info_box": 1,
+  "weather_lat": 39.90,
+  "weather_lon": 116.40,
+  "ntfy_url": "https://ntfy.example.com",
+  "ntfy_topic": "your-topic",
+  "ntfy_token": "tk_your_ntfy_token"
+}

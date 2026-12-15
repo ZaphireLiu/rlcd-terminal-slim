@@ -1,6 +1,8 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <time.h>
 
 #include "esp_err.h"
@@ -41,6 +43,16 @@ bool fetch_busy(void);
 
 /** 取结果（非阻塞）。取到后 fetch_busy() 变回 false。 */
 bool fetch_poll_result(fetch_result_t *out);
+
+/** USB 模式下取消在途请求并丢弃未取走结果（WiFi 模式无操作） */
+void fetch_cancel_pending(void);
+
+/** USB 模式下 PC agent 是否在线；WiFi 模式恒为 true */
+bool fetch_link_online(void);
+
+/** USB 模式下取走异步更新的天气/通知（WiFi 模式返回 false） */
+bool fetch_poll_weather(char *out, size_t out_len);
+bool fetch_poll_notify(char *out, size_t out_len, int64_t *expires_at);
 
 #ifdef __cplusplus
 }

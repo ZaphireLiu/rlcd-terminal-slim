@@ -18,6 +18,7 @@
 #include "fetch.h"
 #include "net.h"
 #include "ntfy.h"
+#include "usb_link.h"
 #include "vikunja.h"
 #include "weather.h"
 
@@ -36,6 +37,7 @@ typedef struct {
 static QueueHandle_t s_req_queue;
 static QueueHandle_t s_res_queue;
 static bool          s_busy;        /* 只在主任务里读写 */
+static bool          s_usb_mode;    /* link=usb：委托给 usb_link */
 /* 扫描器带 8 KB 行缓冲，必须放静态区：fetch 任务栈只有 12 KB，还要跑 TLS */
 static ntfy_scan_t   s_ntfy_scan;
 
@@ -126,6 +128,12 @@ static void fetch_task(void *arg)
 
 void fetch_init(void)
 {
+    s_usb_mode = app_config_get()->link == CFG_LINK_USB;
+    if (s_usb_mode) {
+        ESP_LOGI(TAG, "data source: usb agent");
+        usb_link_init();
+        return;
+    }
     s_req_queue = xQueueCreate(1, sizeof(fetch_req_t));
     s_res_queue = xQueueCreate(1, sizeof(fetch_result_t));
     xTaskCreate(fetch_task, "fetch", FETCH_TASK_STACK, NULL, FETCH_TASK_PRIO, NULL);
@@ -134,6 +142,9 @@ void fetch_init(void)
 bool fetch_request(vk_list_t *dst, uint32_t project_id, uint32_t gen,
                    bool want_weather)
 {
+    if (s_usb_mode) {
+        return usb_link_request(dst, project_id, gen);
+    }
     if (s_busy || !dst) {
         return false;
     }
@@ -150,14 +161,45 @@ bool fetch_request(vk_list_t *dst, uint32_t project_id, uint32_t gen,
 
 bool fetch_busy(void)
 {
+    if (s_usb_mode) {
+        return usb_link_busy();
+    }
     return s_busy;
 }
 
 bool fetch_poll_result(fetch_result_t *out)
 {
+    if (s_usb_mode) {
+        return usb_link_poll_result(out);
+    }
     if (!s_busy || xQueueReceive(s_res_queue, out, 0) != pdTRUE) {
         return false;
     }
     s_busy = false;
     return true;
+}
+
+void fetch_cancel_pending(void)
+{
+    if (s_usb_mode) {
+        usb_link_cancel();
+    }
+}
+
+bool fetch_link_online(void)
+{
+    if (s_usb_mode) {
+        return usb_link_online();
+    }
+    return true;
+}
+
+bool fetch_poll_weather(char *out, size_t out_len)
+{
+    return s_usb_mode ? usb_link_poll_weather(out, out_len) : false;
+}
+
+bool fetch_poll_notify(char *out, size_t out_len, int64_t *expires_at)
+{
+    return s_usb_mode ? usb_link_poll_notify(out, out_len, expires_at) : false;
 }

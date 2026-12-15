@@ -25,6 +25,7 @@ typedef struct {
 typedef struct {
     vk_task_t *items;
     int        count;
+    int        total;               /* 服务端匹配总数（v1 无信封时回退为 count） */
     int        capacity;
     bool       truncated;           /* 超出本地缓存上限 */
 } vk_list_t;
@@ -40,6 +41,13 @@ void      vk_list_free(vk_list_t *list);
  */
 esp_err_t vk_fetch(vk_list_t *list, const char *base, const char *token,
                    const char *filter, char *err, size_t err_len);
+
+/**
+ * 轻量计数：只取一个任务（per_page=1），返回分页信封里的 total。
+ * 用于"项目内所有未完成任务"的计数，不写任务列表。
+ */
+esp_err_t vk_count(const char *base, const char *token, const char *filter,
+                   int *total, char *err, size_t err_len);
 
 #ifdef __cplusplus
 }

@@ -88,6 +88,7 @@ void vk_list_free(vk_list_t *list)
         list->items = NULL;
     }
     list->count = 0;
+    list->total = 0;
     list->capacity = 0;
 }
 
@@ -98,6 +99,7 @@ esp_err_t vk_fetch(vk_list_t *list, const char *base, const char *token,
     char filter_enc[640];
     vk_url_encode(filter, filter_enc, sizeof(filter_enc));
     list->count     = 0;
+    list->total     = -1;
     list->truncated = false;
     int total_pages = 0;
 
@@ -155,6 +157,71 @@ esp_err_t vk_fetch(vk_list_t *list, const char *base, const char *token,
         }
     }
 
+    if (list->total < 0) {
+        list->total = list->count;   /* v1 裸数组没有 total 字段 */
+    }
     qsort(list->items, list->count, sizeof(vk_task_t), cmp_due);
+    return ESP_OK;
+}
+
+esp_err_t vk_count(const char *base, const char *token, const char *filter,
+                   int *total, char *err, size_t err_len)
+{
+    if (!base || !token || !filter || !total) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *total = -1;
+
+    char filter_enc[256];
+    vk_url_encode(filter, filter_enc, sizeof(filter_enc));
+    char url[512];
+    snprintf(url, sizeof(url),
+             "%s/api/v2/tasks?per_page=1&page=1&filter=%s", base, filter_enc);
+
+    body_t body = { 0 };
+    esp_http_client_config_t cfg = {
+        .url               = url,
+        .method            = HTTP_METHOD_GET,
+        .timeout_ms        = 20000,
+        .event_handler     = http_event,
+        .user_data         = &body,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+        .buffer_size       = 4096,
+        .buffer_size_tx    = 512,
+    };
+    esp_http_client_handle_t client = esp_http_client_init(&cfg);
+    if (!client) {
+        snprintf(err, err_len, "http init failed");
+        return ESP_FAIL;
+    }
+    char auth[160];
+    snprintf(auth, sizeof(auth), "Bearer %s", token);
+    esp_http_client_set_header(client, "Authorization", auth);
+    esp_http_client_set_header(client, "Accept", "application/json");
+
+    const esp_err_t e = esp_http_client_perform(client);
+    const int status = esp_http_client_get_status_code(client);
+    esp_http_client_cleanup(client);
+
+    if (e != ESP_OK || status != 200) {
+        snprintf(err, err_len, "HTTP %d%s%s", status,
+                 body.overflow ? " (body too large)" : "",
+                 e != ESP_OK ? " / request failed" : "");
+        free(body.buf);
+        return (e != ESP_OK) ? e : ESP_ERR_INVALID_RESPONSE;
+    }
+
+    cJSON *root = cJSON_Parse(body.buf ? body.buf : "");
+    free(body.buf);
+    const cJSON *t = root ? cJSON_GetObjectItemCaseSensitive(root, "total") : NULL;
+    if (!cJSON_IsNumber(t)) {
+        if (root) {
+            cJSON_Delete(root);
+        }
+        snprintf(err, err_len, "JSON 缺少 total");
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+    *total = t->valueint;
+    cJSON_Delete(root);
     return ESP_OK;
 }

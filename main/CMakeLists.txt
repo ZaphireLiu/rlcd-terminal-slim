@@ -17,6 +17,8 @@ idf_component_register(
         "vikunja_parse.c"
         "ntfy.c"
         "ntfy_parse.c"
+        "weather.c"
+        "weather_parse.c"
         "net.c"
         "ui.c"
     INCLUDE_DIRS "."

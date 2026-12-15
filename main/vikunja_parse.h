@@ -17,7 +17,8 @@ void vk_url_encode(const char *s, char *out, size_t out_len);
 
 /**
  * 解析一页任务响应。
- * 兼容 v2 分页信封 {"items":[...],"total_pages":N} 与 v1 裸数组。
+ * 兼容 v2 分页信封 {"items":[...],"total":T,"total_pages":N} 与 v1 裸数组；
+ * v2 的 total 写入 list->total，v1 不修改它。
  * @param total_pages 可为 NULL；v1 响应不修改它
  * @return 本页任务条数（含因无日期被跳过的），JSON 非法返回 -1
  */

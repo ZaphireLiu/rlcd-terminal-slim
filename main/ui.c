@@ -63,6 +63,29 @@ int ui_page_count(const vk_list_t *list)
     return pages > 0 ? pages : 1;
 }
 
+/* 左侧状态行 + 右侧信息位（剩余宽度不够时截断右侧） */
+static void footer_line(const char *left, const char *info)
+{
+    const int x0 = 6;
+    const int total_w = CV_W - x0 * 2;
+    const int left_w = cv_text_width(left);
+    cv_text(x0, FOOTER_Y, left, total_w, false);
+
+    if (!info || !info[0]) {
+        return;
+    }
+    const int avail = total_w - left_w - 8;
+    if (avail < 40) {
+        return;
+    }
+    const int info_w = cv_text_width(info);
+    if (info_w <= avail) {
+        cv_text(CV_W - x0 - info_w, FOOTER_Y, info, 0, false);
+    } else {
+        cv_text(CV_W - x0 - avail, FOOTER_Y, info, avail, false);
+    }
+}
+
 static void render_list(const ui_state_t *st)
 {
     cv_clear(true);
@@ -72,11 +95,10 @@ static void render_list(const ui_state_t *st)
     int shown = 0;
     int skip = st->page * UI_ROWS;
     int idx = 0;
-    int visible_total = 0;
-    for (int i = 0; i < list->count; i++) {
-        visible_total++;
-    }
     time_t now = st->time_ok ? time(NULL) : 0;
+    if (now < 1700000000) {
+        now = 0;
+    }
 
     /* 今日到期的任务在日期列显示实际时间点（hh:mm），其余显示 MM-DD */
     char today[32] = "";
@@ -84,6 +106,23 @@ static void render_list(const ui_state_t *st)
         struct tm tm_today;
         localtime_r(&now, &tm_today);
         snprintf(today, sizeof(today), "%02d-%02d", tm_today.tm_mon + 1, tm_today.tm_mday);
+    }
+
+    /* 底栏计数：今日 = 今天到期且未逾期；逾期 = due_epoch < now（互斥） */
+    int today_count = 0;
+    int overdue_count = 0;
+    if (now) {
+        for (int i = 0; i < list->count; i++) {
+            const vk_task_t *t = &list->items[i];
+            if (t->done) {
+                continue;
+            }
+            if (t->due_epoch < now) {
+                overdue_count++;
+            } else if (today[0] && strcmp(t->due_md, today) == 0) {
+                today_count++;
+            }
+        }
     }
 
     for (int i = 0; i < list->count && shown < UI_ROWS; i++) {
@@ -143,29 +182,30 @@ static void render_list(const ui_state_t *st)
         cv_text(8, 248, line, CV_W - 16, false);
     }
 
-    /* 底部状态 */
+    /* 底部状态：页码放最前，右侧为 M2 信息位 */
     cv_hline(0, FOOTER_Y - 6, CV_W, false);
-    char buf[96];
+    char buf[128];
+    const int pages = ui_page_count(list);
+    const int total_due = (list->total >= list->count) ? list->total : list->count;
     if (st->stale && st->status) {
         snprintf(buf, sizeof(buf), "%s", st->status);
-        cv_text(6, FOOTER_Y, buf, 0, false);
-    } else {
-        struct tm tm;
-        localtime_r(&st->updated_at, &tm);
-        const int pages = ui_page_count(list);
-        const char *src = (st->cfg && st->cfg->src == CFG_SRC_NVS) ? "CFG:NVS" : "CFG:CFG";
-        if (pages > 1) {
-            snprintf(buf, sizeof(buf), "%s 共 %d 项 %d/%d 页 %02d:%02d", src,
-                     visible_total, st->page + 1, pages, tm.tm_hour, tm.tm_min);
+    } else if (st->total_undone >= 0) {
+        if (now) {
+            snprintf(buf, sizeof(buf), "%d/%d 共%d/%d 今日%d 逾期%d",
+                     st->page + 1, pages, total_due, st->total_undone,
+                     today_count, overdue_count);
         } else {
-            snprintf(buf, sizeof(buf), "%s 共 %d 项 %02d:%02d", src,
-                     visible_total, tm.tm_hour, tm.tm_min);
+            snprintf(buf, sizeof(buf), "%d/%d 共%d/%d",
+                     st->page + 1, pages, total_due, st->total_undone);
         }
-        cv_text(6, FOOTER_Y, buf, 0, false);
-        const char *ip = st->ip ? st->ip : "";
-        int w = cv_text_width(ip);
-        cv_text(CV_W - 6 - w, FOOTER_Y, ip, 0, false);
+    } else if (now) {
+        snprintf(buf, sizeof(buf), "%d/%d 共%d 今日%d 逾期%d",
+                 st->page + 1, pages, total_due, today_count, overdue_count);
+    } else {
+        snprintf(buf, sizeof(buf), "%d/%d 共%d",
+                 st->page + 1, pages, total_due);
     }
+    footer_line(buf, st->weather);
 
     rlcd_blit(cv_buffer());
 }

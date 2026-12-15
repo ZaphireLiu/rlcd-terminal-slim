@@ -18,6 +18,7 @@ static const char *TAG = "cfgstore";
 #define KEY_PROV      "prov"
 #define CFG_MAGIC     0x524C4346u   /* "RLCF" */
 #define CFG_VERSION   1
+#define CFG_FLAG_WEATHER_COORDS 0x01u   /* reserved 位：经纬度已配置 */
 
 typedef struct {
     uint16_t version;
@@ -62,6 +63,7 @@ static void to_wire(const app_config_t *cfg, cfg_wire_t *w)
     w->link          = (uint8_t)cfg->link;
     w->project_count = (uint8_t)cfg->project_count;
     w->info_box      = (uint8_t)cfg->info_box;
+    w->reserved      = cfg->weather_coords_set ? CFG_FLAG_WEATHER_COORDS : 0;
     w->weather_lat   = cfg->weather_lat;
     w->weather_lon   = cfg->weather_lon;
     memcpy(w->wifi_ssid, cfg->wifi_ssid, sizeof(w->wifi_ssid));
@@ -86,6 +88,7 @@ static void from_wire(const cfg_wire_t *w, app_config_t *cfg)
     cfg->info_box  = w->info_box;
     cfg->weather_lat = w->weather_lat;
     cfg->weather_lon = w->weather_lon;
+    cfg->weather_coords_set = (w->reserved & CFG_FLAG_WEATHER_COORDS) != 0;
     memcpy(cfg->wifi_ssid, w->wifi_ssid, sizeof(cfg->wifi_ssid));
     memcpy(cfg->wifi_pass, w->wifi_pass, sizeof(cfg->wifi_pass));
     memcpy(cfg->vk_url, w->vk_url, sizeof(cfg->vk_url));

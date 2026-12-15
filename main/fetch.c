@@ -19,6 +19,7 @@
 #include "net.h"
 #include "ntfy.h"
 #include "vikunja.h"
+#include "weather.h"
 
 static const char *TAG = "fetch";
 
@@ -29,6 +30,7 @@ typedef struct {
     vk_list_t *dst;              /* 由主循环分配，任务只写入 */
     uint32_t   project_id;       /* 0 = 不做项目过滤 */
     uint32_t   gen;              /* 请求代际，结果原样回传 */
+    bool       want_weather;
 } fetch_req_t;
 
 static QueueHandle_t s_req_queue;
@@ -67,7 +69,8 @@ static void fetch_task(void *arg)
         build_filter(cfg, req.project_id, filter, sizeof(filter));
 
         fetch_result_t res = { 0 };
-        res.gen = req.gen;
+        res.gen          = req.gen;
+        res.undone_total = -1;
         ESP_LOGI(TAG, "fetch start (project_id=%" PRIu32 " gen=%" PRIu32 ")",
                  req.project_id, req.gen);
         res.err        = vk_fetch(req.dst, cfg->vk_url, cfg->vk_token, filter,
@@ -76,6 +79,26 @@ static void fetch_task(void *arg)
         ESP_LOGI(TAG, "fetch done: %s, %d tasks", esp_err_to_name(res.err),
                  req.dst->count);
 
+        /* 项目内全部未完成数（不含 due date 限制），失败只影响底栏数字 */
+        if (res.err == ESP_OK) {
+            char count_filter[64];
+            if (req.project_id != 0) {
+                snprintf(count_filter, sizeof(count_filter),
+                         "done = false && project_id = %" PRIu32, req.project_id);
+            } else {
+                snprintf(count_filter, sizeof(count_filter), "done = false");
+            }
+            char cerr[64] = "";
+            int total = -1;
+            if (vk_count(cfg->vk_url, cfg->vk_token, count_filter, &total,
+                         cerr, sizeof(cerr)) == ESP_OK) {
+                res.undone_total = total;
+                ESP_LOGI(TAG, "undone total: %d", total);
+            } else {
+                ESP_LOGW(TAG, "undone count failed: %s", cerr);
+            }
+        }
+
         /* Vikunja 之后顺带拉一条 ntfy；失败只影响横幅，不影响任务列表。
          * 时钟无效时 TTL 无法判断，按约定不显示横幅。 */
         if (res.err == ESP_OK && cfg->ntfy_topic[0] && net_time_valid()) {
@@ -83,6 +106,17 @@ static void fetch_task(void *arg)
             if (ntfy_fetch_latest(cfg, &s_ntfy_scan) == ESP_OK && s_ntfy_scan.best.has) {
                 snprintf(res.banner, sizeof(res.banner), "%s", s_ntfy_scan.best.text);
                 res.has_banner = true;
+            }
+        }
+
+        /* 天气独立于任务拉取结果：即使 Vikunja 失败也尝试更新 */
+        if (req.want_weather && app_config_weather_enabled(cfg)) {
+            res.weather_attempted = true;
+            if (weather_fetch(cfg, res.weather, sizeof(res.weather)) == ESP_OK) {
+                res.has_weather = true;
+                ESP_LOGI(TAG, "weather: %s", res.weather);
+            } else {
+                ESP_LOGW(TAG, "weather update failed");
             }
         }
 
@@ -97,13 +131,15 @@ void fetch_init(void)
     xTaskCreate(fetch_task, "fetch", FETCH_TASK_STACK, NULL, FETCH_TASK_PRIO, NULL);
 }
 
-bool fetch_request(vk_list_t *dst, uint32_t project_id, uint32_t gen)
+bool fetch_request(vk_list_t *dst, uint32_t project_id, uint32_t gen,
+                   bool want_weather)
 {
     if (s_busy || !dst) {
         return false;
     }
     const fetch_req_t req = {
         .dst = dst, .project_id = project_id, .gen = gen,
+        .want_weather = want_weather,
     };
     if (xQueueSend(s_req_queue, &req, 0) != pdTRUE) {
         return false;

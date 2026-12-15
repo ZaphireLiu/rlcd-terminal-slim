@@ -40,8 +40,13 @@ static vk_list_t  s_next;      /* 空闲缓冲，交给网络任务写入 */
 static ui_state_t s_ui;
 static char       s_err[96];
 static char       s_banner[128];   /* ntfy 横幅，跨刷新保留 */
+static char       s_weather[64];   /* 天气文案，跨刷新保留 */
 static int        s_proj_idx;      /* 当前项目索引，不持久化；开机回 0 */
 static uint32_t   s_gen;           /* 请求代际：切换项目时递增，旧结果作废 */
+static int        s_undone_total = -1;   /* 项目内全部未完成数；-1 = 未知 */
+
+#define WEATHER_OK_MS    (30 * 60 * 1000LL)
+#define WEATHER_RETRY_MS (5 * 60 * 1000LL)
 
 static int64_t now_ms(void)
 {
@@ -85,10 +90,13 @@ static void switch_project(const app_config_t *cfg, int idx)
     s_proj_idx = idx;
     s_gen++;
     s_list.count     = 0;
+    s_list.total     = 0;
     s_list.truncated = false;
+    s_undone_total   = -1;
     s_ui.page         = 0;
     s_ui.stale        = false;
     s_ui.status       = NULL;
+    s_ui.total_undone = -1;
     s_ui.project_name  = cfg->projects[idx].name;
     s_ui.project_index = idx;
     s_ui.project_count = cfg->project_count;
@@ -113,6 +121,22 @@ static void apply_banner(const fetch_result_t *res)
     }
     snprintf(s_banner, sizeof(s_banner), "%s", res->banner);
     ESP_LOGI(TAG, "banner: %s", s_banner);
+}
+
+static void apply_weather(const fetch_result_t *res, int64_t now,
+                          int64_t *next_weather_ms)
+{
+    if (!res->weather_attempted) {
+        return;
+    }
+    if (res->has_weather) {
+        snprintf(s_weather, sizeof(s_weather), "%s", res->weather);
+        *next_weather_ms = now + WEATHER_OK_MS;
+        ESP_LOGI(TAG, "weather updated: %s", s_weather);
+    } else {
+        *next_weather_ms = now + WEATHER_RETRY_MS;
+        ESP_LOGW(TAG, "weather update failed; keep previous");
+    }
 }
 
 void app_main(void)
@@ -180,9 +204,11 @@ void app_main(void)
     s_ui.list   = &s_list;
     s_ui.cfg    = cfg;
     s_ui.banner = s_banner;
+    s_ui.weather = s_weather;
     s_ui.project_name  = cfg->project_count > 0 ? cfg->projects[0].name : NULL;
     s_ui.project_index = 0;
     s_ui.project_count = cfg->project_count;
+    s_ui.total_undone = s_undone_total;
 
     const bool was_wifi_failed = (prov == CFG_PROV_WIFI_FAILED);
     const int  attempts = was_wifi_failed ? 1 : 3;
@@ -232,8 +258,12 @@ void app_main(void)
     int64_t next_fetch_ms = now_ms();
     int64_t time_retry_ms = now_ms() + 3600000;
     int64_t header_next_ms = now_ms() + 60000;
+    int64_t next_weather_ms = 0;   /* 0 = 首次拉取时顺带更新天气 */
     bool    want_refresh  = false;
     bool    first_fetch   = true;
+
+    ESP_LOGI(TAG, "weather: %s",
+             app_config_weather_enabled(cfg) ? "enabled" : "disabled");
 
     for (;;) {
         const int64_t now = now_ms();
@@ -298,7 +328,10 @@ void app_main(void)
                 ui_render_message("正在获取任务 ...", cfg->vk_url, NULL, NULL);
                 first_fetch = false;
             }
-            if (!fetch_request(&s_next, current_project_id(cfg), s_gen)) {
+            const bool want_weather =
+                app_config_weather_enabled(cfg) && now >= next_weather_ms;
+            if (!fetch_request(&s_next, current_project_id(cfg), s_gen,
+                               want_weather)) {
                 next_fetch_ms = now + 1000;
             }
         }
@@ -311,8 +344,10 @@ void app_main(void)
                 ESP_LOGI(TAG, "discard stale result (gen=%" PRIu32 " current=%" PRIu32 ")",
                          res.gen, s_gen);
                 s_next.count     = 0;
+                s_next.total     = 0;
                 s_next.truncated = false;
                 apply_banner(&res);
+                apply_weather(&res, now, &next_weather_ms);
                 next_fetch_ms = now;
             } else {
                 if (res.err == ESP_OK) {
@@ -337,10 +372,16 @@ void app_main(void)
 
                 /* 空闲缓冲可能带着失败时写了一半的数据，清掉计数；缓冲区本身复用 */
                 s_next.count     = 0;
+                s_next.total     = 0;
                 s_next.truncated = false;
 
                 /* 横幅只在取到新消息时更新；失败时保留上一条 */
                 apply_banner(&res);
+                apply_weather(&res, now, &next_weather_ms);
+                if (res.undone_total >= 0) {
+                    s_undone_total = res.undone_total;
+                    s_ui.total_undone = s_undone_total;
+                }
 
                 s_ui.updated_at = res.fetched_at;
                 s_ui.time_ok    = net_time_valid();

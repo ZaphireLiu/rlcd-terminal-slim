@@ -71,6 +71,34 @@ static void test_optional(void)
     expect(strcmp(cfg.vk_filter, "due_date > 1970-01-02") == 0, "filter 默认值", NULL);
     expect(cfg.project_count == 0, "projects 默认空", NULL);
     expect(cfg.ntfy_topic[0] == '\0', "ntfy 默认空", NULL);
+    expect(cfg.info_box == 0, "info_box 默认关闭", NULL);
+    expect(!cfg.weather_coords_set, "坐标默认未配置", NULL);
+}
+
+static void test_weather_config(void)
+{
+    char buf[1024];
+    const char *fmt =
+        "{\"version\":1,\"wifi_ssid\":\"a\",\"wifi_pass\":\"b\","
+        "\"vk_url\":\"u\",\"vk_token\":\"t\"%s}";
+    app_config_t cfg;
+    config_json_result_t res = { 0 };
+
+    snprintf(buf, sizeof(buf), fmt,
+             ",\"info_box\":1,\"weather_lat\":0,\"weather_lon\":0");
+    expect(config_json_parse(buf, &cfg, &res) == 0, "info_box=1 + (0,0)", res.msg);
+    expect(cfg.info_box == 1, "info_box=1", NULL);
+    expect(cfg.weather_coords_set, "显式 (0,0) 也算已配置", NULL);
+    expect(cfg.weather_lat == 0.0f && cfg.weather_lon == 0.0f, "坐标 0,0 保留", NULL);
+
+    snprintf(buf, sizeof(buf), fmt, ",\"info_box\":1");
+    parse_fail(buf, "info_box=1 缺坐标");
+    snprintf(buf, sizeof(buf), fmt, ",\"info_box\":1,\"weather_lat\":39.9");
+    parse_fail(buf, "只给 lat");
+    snprintf(buf, sizeof(buf), fmt,
+             ",\"weather_lat\":39.9,\"weather_lon\":116.4");
+    expect(config_json_parse(buf, &cfg, &res) == 0, "info_box 关闭但提供坐标", res.msg);
+    expect(!app_config_weather_enabled(&cfg), "info_box=0 不启用天气", NULL);
 }
 
 static void test_required_and_unknown(void)
@@ -99,6 +127,8 @@ static void test_ranges(void)
     parse_fail(buf, "refresh 上限");
     snprintf(buf, sizeof(buf), fmt, ",\"refresh_s\":\"600\"");
     parse_fail(buf, "refresh 类型");
+    snprintf(buf, sizeof(buf), fmt, ",\"info_box\":2");
+    parse_fail(buf, "info_box 旧模式 2 已废弃");
     snprintf(buf, sizeof(buf), fmt, ",\"info_box\":3");
     parse_fail(buf, "info_box 越界");
     snprintf(buf, sizeof(buf), fmt, ",\"weather_lat\":91");
@@ -160,6 +190,7 @@ int main(void)
 {
     test_valid();
     test_optional();
+    test_weather_config();
     test_required_and_unknown();
     test_ranges();
     test_projects();

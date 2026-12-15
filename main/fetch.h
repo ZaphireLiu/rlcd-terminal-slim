@@ -15,6 +15,10 @@ typedef struct {
     char      err_msg[96];
     time_t    fetched_at;
     uint32_t  gen;            /* 原样带回请求代际，用于丢弃切换项目前的旧结果 */
+    int       undone_total;   /* 当前项目所有未完成数；-1 = 本次未取到 */
+    bool      weather_attempted;
+    bool      has_weather;
+    char      weather[64];    /* 天气文案，如 "多云 23°/15°" */
     bool      has_banner;     /* 本次取到了新的 ntfy 消息 */
     char      banner[128];    /* 横幅文案（已截断） */
 } fetch_result_t;
@@ -25,10 +29,12 @@ void fetch_init(void);
 /**
  * 请求一次拉取（非阻塞）。dst 必须已 vk_list_init，且在结果取走前不得访问；
  * 已有请求在跑时返回 false。
- * @param project_id 0 = 不做项目过滤；否则追加 project_id = N
- * @param gen        请求代际，结果中原样返回
+ * @param project_id  0 = 不做项目过滤；否则追加 project_id = N
+ * @param gen         请求代际，结果中原样返回
+ * @param want_weather 本次是否顺带更新天气
  */
-bool fetch_request(vk_list_t *dst, uint32_t project_id, uint32_t gen);
+bool fetch_request(vk_list_t *dst, uint32_t project_id, uint32_t gen,
+                   bool want_weather);
 
 /** 是否有请求在跑或结果未取走 */
 bool fetch_busy(void);

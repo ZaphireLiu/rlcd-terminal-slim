@@ -19,7 +19,8 @@ ESP32-S3-RLCD-4.2（微雪 4.2" 全反射屏，400x300 单色）固件：定时�
 - WiFi STA 连接 + SNTP 校时（aliyun / cn.pool / pool 三个服务器；无效时每小时重试）
 - 通过 Vikunja REST API 拉取 **所有设置了 due date 的任务**（含逾期），
   服务端 `sort_by=due_date&order_by=asc`，客户端再按 epoch 排序兜底
-- 界面：表头（今日日期/星期）、9 行任务、底部（任务总数、页码、更新时间、IP）
+- 界面：表头（项目名/序号、日期/星期）、9 行任务、底栏（页码、共 due/项目未完成、今日、逾期）；
+  右侧可选天气信息位（如 `多云 23°/15°`）
 - 行标记：实心小方块 = 未完成、`!` = 已逾期、`✓` = 已完成（标题加中划线）
 - 默认每 **600 秒**刷新；失败自动快重试（15s → 30s → 回到 600s）；
   WiFi 重新拿到 IP 时立刻补刷一次
@@ -34,7 +35,7 @@ ESP32-S3-RLCD-4.2（微雪 4.2" 全反射屏，400x300 单色）固件：定时�
   开机按住 KEY 3 秒可清除配置重新配网
 - WiFi 连续失败会进入 AP；失败标记会让下次启动先重试一次 STA，
   避免路由器短暂故障导致屏幕永久停在配网模式
-- 底栏显示配置来源：`CFG:NVS`（配网写入）/ `CFG:CFG`（编译期默认）
+- 配置来源与 IP 改走串口日志，不再占用底栏
 - 单色点阵字体：ASCII + GB2312（7500 字形，16px em / 字格 22px，由 `tools/genfont.py` 生成）
 
 ## 构建
@@ -71,13 +72,18 @@ KEY(GPIO18) 3 秒清除已保存的配置。配网提交的 JSON 形如：
   "projects": [{"id": 42, "name": "工作"}],
   "ntfy_url": "https://ntfy.example.com",
   "ntfy_topic": "my-topic",
-  "ntfy_token": "tk_ntfy"
+  "ntfy_token": "tk_ntfy",
+  "info_box": 1,
+  "weather_lat": 39.90,
+  "weather_lon": 116.40
 }
 ```
 
 必填：`version`、`wifi_ssid`、`wifi_pass`、`vk_url`、`vk_token`；其余可省略。
 `projects` 最多 8 项，每项为 Vikunja 项目 ID 与显示名；省略或为空数组时不做项目过滤，
-KEY 切换也不生效。
+KEY 切换也不生效。`info_box=1` 时显示底栏右侧天气，必须同时提供 `weather_lat` /
+`weather_lon`（经纬度来自 Open-Meteo，无需 key，30 分钟更新一次）；`info_box=0`
+或省略则不拉天气。
 
 ### 按键测试模式
 

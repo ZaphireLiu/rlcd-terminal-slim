@@ -202,13 +202,16 @@ int config_json_parse(const char *json, app_config_t *out,
         copy_str(cfg.ntfy_token, sizeof(cfg.ntfy_token), it, "ntfy_token", res);
     }
     if ((it = cJSON_GetObjectItemCaseSensitive(root, "info_box")) != NULL) {
-        parse_int(it, "info_box", 0, 2, &cfg.info_box, res);
+        parse_int(it, "info_box", 0, 1, &cfg.info_box, res);
     }
+    bool has_lat = false;
+    bool has_lon = false;
     if ((it = cJSON_GetObjectItemCaseSensitive(root, "weather_lat")) != NULL) {
         if (!cJSON_IsNumber(it) || it->valuedouble < -90 || it->valuedouble > 90) {
             fail(res, "weather_lat 超出范围", NULL);
         } else {
             cfg.weather_lat = (float)it->valuedouble;
+            has_lat = true;
         }
     }
     if ((it = cJSON_GetObjectItemCaseSensitive(root, "weather_lon")) != NULL) {
@@ -216,8 +219,15 @@ int config_json_parse(const char *json, app_config_t *out,
             fail(res, "weather_lon 超出范围", NULL);
         } else {
             cfg.weather_lon = (float)it->valuedouble;
+            has_lon = true;
         }
     }
+    if (has_lat != has_lon) {
+        fail(res, "weather_lat 和 weather_lon 必须同时提供", NULL);
+    } else if (cfg.info_box == 1 && !(has_lat && has_lon)) {
+        fail(res, "info_box=1 需要同时配置 weather_lat 和 weather_lon", NULL);
+    }
+    cfg.weather_coords_set = has_lat && has_lon;
 
     cJSON_Delete(root);
 

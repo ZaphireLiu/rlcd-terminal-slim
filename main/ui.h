@@ -23,13 +23,15 @@ typedef struct {
     time_t           updated_at;
     bool             stale;       /* 本次刷新失败，画面是旧数据 */
     int              page;        /* 当前页，从 0 开始 */
-    const app_config_t *cfg;      /* 底栏显示配置来源；可为 NULL */
+    const app_config_t *cfg;      /* 保留给后续配置相关渲染；可为 NULL */
     const char      *banner;      /* 单行横幅（ntfy），为空则不显示 */
+    const char      *weather;     /* 底栏右侧信息位，为空则不显示 */
 
     /* 项目切换：project_count > 0 时启用，project_name 可为 NULL 表示不启用 */
     const char      *project_name;
     int              project_index;   /* 从 0 开始 */
     int              project_count;
+    int              total_undone;    /* 项目内所有未完成数；<0 表示未知 */
 
     /* 仅 UI_MODE_MESSAGE 使用；ui_render_message() 临时填充 */
     const char      *title;

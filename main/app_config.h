@@ -41,11 +41,18 @@ typedef struct {
     char          ntfy_topic[64];
     char          ntfy_token[96];
 
-    /* M2 信息框：当前只解析保存，不参与渲染 */
+    /* M2 底栏信息位：0 = 关闭，1 = 显示天气 */
     int           info_box;
     float         weather_lat;
     float         weather_lon;
+    bool          weather_coords_set;   /* 配置里显式提供了经纬度（区分真实的 0,0） */
 } app_config_t;
+
+/** 是否启用底栏天气信息位（info_box=1 且经纬度已配置） */
+static inline bool app_config_weather_enabled(const app_config_t *cfg)
+{
+    return cfg && cfg->info_box == 1 && cfg->weather_coords_set;
+}
 
 /**
  * 取得全局配置（第一次调用时加载，之后只读）。

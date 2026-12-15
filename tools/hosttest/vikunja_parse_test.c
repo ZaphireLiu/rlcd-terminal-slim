@@ -87,6 +87,7 @@ static void test_v2_envelope(void)
     const int parsed = vk_parse_page(&list, json, &pages);
     expect(parsed == 2, "v2 parsed=2", NULL);
     expect(pages == 4, "v2 total_pages=4", NULL);
+    expect(list.total == 2, "v2 total=2", NULL);
     expect(list.count == 2, "v2 写入 2 条", NULL);
 
     expect(strcmp(list.items[0].title, "A") == 0, "标题 A", NULL);
@@ -103,7 +104,7 @@ static void test_v2_envelope(void)
 static void test_v1_array(void)
 {
     static vk_task_t items[4];
-    vk_list_t list = { .items = items, .count = 0, .capacity = 4 };
+    vk_list_t list = { .items = items, .count = 0, .total = -1, .capacity = 4 };
 
     int pages = 7;   /* v1 不应修改它 */
     const int parsed = vk_parse_page(
@@ -111,6 +112,7 @@ static void test_v1_array(void)
     expect(parsed == 1, "v1 parsed=1", NULL);
     expect(list.count == 1, "v1 写入 1 条", NULL);
     expect(pages == 7, "v1 不改 total_pages", NULL);
+    expect(list.total == -1, "v1 不改 total", NULL);
 }
 
 static void test_skip_rules(void)

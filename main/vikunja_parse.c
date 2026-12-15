@@ -127,6 +127,10 @@ int vk_parse_page(vk_list_t *list, const char *json, int *total_pages)
         if (total_pages) {
             *total_pages = cJSON_IsNumber(tp) ? tp->valueint : 0;
         }
+        const cJSON *tt = cJSON_GetObjectItemCaseSensitive(root, "total");
+        if (cJSON_IsNumber(tt)) {
+            list->total = tt->valueint;
+        }
         items = cJSON_GetObjectItemCaseSensitive(root, "items");
     }
     if (!cJSON_IsArray(items) && !cJSON_IsNull(items) && items != NULL) {

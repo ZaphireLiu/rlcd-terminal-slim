@@ -4,7 +4,7 @@
 > 按 due date 升序显示所有设置了 due date 的任务。
 > 截止：北京时间 2026-10-29 08:45
 
-最后更新：**2026-12-15（M1b 项目切换代码完成）**
+最后更新：**2026-12-15（M2 底栏信息位与天气代码完成）**
 
 ![界面预览](ui-preview.png)
 
@@ -371,6 +371,58 @@ I (1232) prov: http server ready on 192.168.4.1
 （`filters.filter` / `sort_by` / `order_by` / `filter_include_nulls`）；saved filter 以负 ID
 伪项目出现在 `GET /api/v2/projects`，`/api/v2/projects/-N/tasks` 可拉任务。
 结论：技术上能读，但发现入口、token 身份差异和 filter 语法兼容不稳，本期不做。
+
+## 0.11 M2 底栏信息位与天气（2026-12-15）
+
+| 模块 | 内容 |
+| --- | --- |
+| `main/ui.c` | 底栏左侧 `1/2 共5/12 今日3 逾期1`（去空格紧凑格式）；去掉 `CFG:*` 与 IP；右侧天气；左侧优先、右侧按剩余宽度截断 `…` |
+| 统计 | `今日` = 本地今日到期且 `due_epoch >= now`；`逾期` = `due_epoch < now`；时钟无效时隐藏两项 |
+| `main/vikunja.c/h` | v2 信封 `total` 写入 `vk_list_t.total`（v1 回退为 count）；新增 `vk_count()`：`per_page=1` 只读 `total` |
+| `main/fetch.c/h` | 请求带 `want_weather`；Vikunja 成功后额外发项目未完成计数请求（失败只影响 `num2`）；返回 `undone_total`、天气状态/文案 |
+| `main/weather.c/h` + `weather_parse.c/h` | Open-Meteo 当日 `weather_code` + 最高/最低温 → `阴 23°/15°`；WMO 代码中文化；主机可测解析 |
+| 配置 | `info_box` 复用为开关：`0` 关闭 / `1` 底栏天气（旧 `2` 废弃）；`info_box=1` 必须同时提供 `weather_lat`/`weather_lon`；`weather_coords_set` 写入 NVS wire 的 `reserved` 位（不升版本） |
+| 天气节奏 | 首次拉取即尝试；成功后 30 min 再拉，失败 5 min 后重试（保留上一条）；切换项目产生的旧结果里天气也照常更新 |
+| 测试 | 新增 `tools/hosttest/weather_test.c`；`config_json_test` 补 info_box/坐标组合；`vikunja_parse_test` 补 `total` |
+
+验证（不接板）：
+
+- [x] `./tools/build.sh test` 通过（ini/settings/vikunja_parse/ntfy/config_json/weather）
+- [x] `./tools/build.sh build` 通过，无 warning；`build/rlcd-terminal-slim.bin` 0x1698D0
+- [x] Linux 侧 `curl` 验证 Open-Meteo URL/字段与 `weather_parse` 期望一致
+- [ ] 实机验收（见下）
+
+实机确认（2026-12-15，远程串口日志，屏幕肉眼未看）：
+
+用临时开启的 `debug_serial` 把配网 JSON 写入 NVS（正式固件仍关闭该开关），刷回正式固件后日志：
+
+```
+I cfg: source=NVS ... projects=1
+I app: weather: enabled
+I fetch: fetch start (project_id=3 gen=0)
+I vikunja: page 1: 1 tasks, kept 1
+I fetch: undone total: 1
+I ntfy: poll: 2668 bytes, scanned=12 expired=11 rejected=0
+I fetch: weather: 阴 -1°/-6°
+I app: refreshed: 1 tasks
+I app: weather updated: 阴 -1°/-6°
+I app: next refresh in 600s (retries=0)
+```
+
+- [x] 配置从 NVS 加载，`projects=1` 且请求带 `project_id=3`
+- [x] 天气开关启用，Open-Meteo 真实请求成功（`阴 -1°/-6°`）
+- [x] 轻量计数请求成功（`undone total: 1`）
+- [x] 临时 ntfy token 生效（401 消失，扫描到 12 条消息）
+- [ ] 屏幕最终画面肉眼确认（远程看不到）
+
+实机验收清单：
+
+- [ ] 底栏显示 `页码 共due/未完成 今日 逾期`，右侧天气格式正确
+- [ ] `info_box=0`/旧 NVS 配置：右侧留空、不发天气请求、底栏与升级前统计语义正确
+- [ ] 时钟无效时只显示 `页码 共due/未完成`
+- [ ] 断网/天气接口失败：任务列表与刷新周期不受影响，保留上一条天气
+- [ ] 超大数字/长天气文案：左侧页码不被截断，右侧出现 `…`
+- [ ] 项目切换后未完成数与今日/逾期随当前项目更新
 
 ## 1. 当前状态
 

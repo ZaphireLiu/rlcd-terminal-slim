@@ -53,7 +53,8 @@ static void test_valid(void)
     expect(strcmp(cfg.wifi_ssid, "ssid") == 0, "ssid", NULL);
     expect(cfg.refresh_s == 600, "refresh_s", NULL);
     expect(cfg.project_count == 2, "projects 数量", NULL);
-    expect(cfg.projects[0].id == 42 && strcmp(cfg.projects[0].name, "工作") == 0,
+    expect(cfg.projects[0].id_count == 1 && cfg.projects[0].ids[0] == 42 &&
+               strcmp(cfg.projects[0].name, "工作") == 0,
            "projects 内容", NULL);
     expect(strcmp(cfg.ntfy_topic, "topic") == 0, "ntfy_topic", NULL);
     expect(cfg.src == CFG_SRC_NVS, "来源标记", NULL);
@@ -151,9 +152,48 @@ static void test_projects(void)
         "{\"id\":9,\"name\":\"i\"}]}";
     parse_fail(too_many, "projects 超过 8 项");
 
+    {
+        app_config_t cfg;
+        config_json_result_t res = { 0 };
+        const char *all =
+            "{\"version\":1,\"wifi_ssid\":\"a\",\"wifi_pass\":\"b\","
+            "\"vk_url\":\"u\",\"vk_token\":\"t\","
+            "\"projects\":[{\"id\":0,\"name\":\"所有\"}]}";
+        expect(config_json_parse(all, &cfg, &res) == 0, "id=0 表示所有项目", res.msg);
+        expect(cfg.project_count == 1 && cfg.projects[0].id_count == 0 &&
+                   strcmp(cfg.projects[0].name, "所有") == 0,
+               "id=0 解析结果", NULL);
+    }
+    {
+        app_config_t cfg;
+        config_json_result_t res = { 0 };
+        const char *multi =
+            "{\"version\":1,\"wifi_ssid\":\"a\",\"wifi_pass\":\"b\","
+            "\"vk_url\":\"u\",\"vk_token\":\"t\","
+            "\"projects\":[{\"id\":[3,10,11],\"name\":\"游戏\"}]}";
+        expect(config_json_parse(multi, &cfg, &res) == 0, "id 数组", res.msg);
+        expect(cfg.project_count == 1 && cfg.projects[0].id_count == 3 &&
+                   cfg.projects[0].ids[0] == 3 &&
+                   cfg.projects[0].ids[1] == 10 &&
+                   cfg.projects[0].ids[2] == 11,
+               "id 数组解析结果", NULL);
+    }
     parse_fail("{\"version\":1,\"wifi_ssid\":\"a\",\"wifi_pass\":\"b\","
                "\"vk_url\":\"u\",\"vk_token\":\"t\","
-               "\"projects\":[{\"id\":0,\"name\":\"x\"}]}", "id 必须为正");
+               "\"projects\":[{\"id\":[],\"name\":\"x\"}]}", "空数组");
+    parse_fail("{\"version\":1,\"wifi_ssid\":\"a\",\"wifi_pass\":\"b\","
+               "\"vk_url\":\"u\",\"vk_token\":\"t\","
+               "\"projects\":[{\"id\":[0,3],\"name\":\"x\"}]}", "数组含 0");
+    parse_fail("{\"version\":1,\"wifi_ssid\":\"a\",\"wifi_pass\":\"b\","
+               "\"vk_url\":\"u\",\"vk_token\":\"t\","
+               "\"projects\":[{\"id\":[3,3],\"name\":\"x\"}]}", "数组重复 ID");
+    parse_fail("{\"version\":1,\"wifi_ssid\":\"a\",\"wifi_pass\":\"b\","
+               "\"vk_url\":\"u\",\"vk_token\":\"t\","
+               "\"projects\":[{\"id\":[1,2,3,4,5,6,7,8,9],\"name\":\"x\"}]}",
+               "数组超 8 个");
+    parse_fail("{\"version\":1,\"wifi_ssid\":\"a\",\"wifi_pass\":\"b\","
+               "\"vk_url\":\"u\",\"vk_token\":\"t\","
+               "\"projects\":[{\"id\":-1,\"name\":\"x\"}]}", "id 为负");
     parse_fail("{\"version\":1,\"wifi_ssid\":\"a\",\"wifi_pass\":\"b\","
                "\"vk_url\":\"u\",\"vk_token\":\"t\","
                "\"projects\":[{\"id\":1,\"name\":\"\"}]}", "name 不能为空");

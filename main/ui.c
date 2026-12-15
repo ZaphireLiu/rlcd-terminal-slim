@@ -53,13 +53,18 @@ static void header(const ui_state_t *st)
     cv_hline(0, HEADER_H, CV_W, false);
 }
 
-int ui_page_count(const vk_list_t *list)
+int ui_rows_per_page(const ui_state_t *st)
 {
-    int n = 0;
-    for (int i = 0; i < list->count; i++) {
-        n++;
+    return (st && st->banner && st->banner[0]) ? UI_ROWS
+                                               : UI_ROWS_NO_BANNER;
+}
+
+int ui_page_count(const vk_list_t *list, int rows)
+{
+    if (!list || rows < 1) {
+        return 1;
     }
-    int pages = (n + UI_ROWS - 1) / UI_ROWS;
+    int pages = (list->count + rows - 1) / rows;
     return pages > 0 ? pages : 1;
 }
 
@@ -92,8 +97,9 @@ static void render_list(const ui_state_t *st)
     header(st);
 
     const vk_list_t *list = st->list;
+    const int rows = ui_rows_per_page(st);
     int shown = 0;
-    int skip = st->page * UI_ROWS;
+    int skip = st->page * rows;
     int idx = 0;
     time_t now = st->time_ok ? time(NULL) : 0;
     if (now < 1700000000) {
@@ -125,7 +131,7 @@ static void render_list(const ui_state_t *st)
         }
     }
 
-    for (int i = 0; i < list->count && shown < UI_ROWS; i++) {
+    for (int i = 0; i < list->count && shown < rows; i++) {
         const vk_task_t *t = &list->items[i];
         if (idx++ < skip) {
             continue;
@@ -154,7 +160,7 @@ static void render_list(const ui_state_t *st)
         }
 
         /* 行分隔虚线 */
-        if (shown < UI_ROWS - 1) {
+        if (shown < rows - 1) {
             for (int x = 0; x < CV_W; x += 4) {
                 cv_pixel(x, y + ROW_H - 2, false);
             }
@@ -168,7 +174,7 @@ static void render_list(const ui_state_t *st)
             /* 切换项目后拉取失败时列表为空，别把"加载失败"误报成"暂无待办" */
             empty = "加载失败";
         } else if (st->project_name && st->project_name[0] &&
-                   st->project_count > 0) {
+                   st->project_count > 0 && !st->project_all) {
             empty = "该项目暂无待办";
         }
         int w = cv_text_width(empty);
@@ -185,7 +191,7 @@ static void render_list(const ui_state_t *st)
     /* 底部状态：页码放最前，右侧为 M2 信息位 */
     cv_hline(0, FOOTER_Y - 6, CV_W, false);
     char buf[128];
-    const int pages = ui_page_count(list);
+    const int pages = ui_page_count(list, rows);
     const int total_due = (list->total >= list->count) ? list->total : list->count;
     if (st->stale && st->status) {
         snprintf(buf, sizeof(buf), "%s", st->status);
@@ -205,7 +211,8 @@ static void render_list(const ui_state_t *st)
         snprintf(buf, sizeof(buf), "%d/%d 共%d",
                  st->page + 1, pages, total_due);
     }
-    footer_line(buf, st->offline ? "PC 离线" : st->weather);
+    footer_line(buf, st->offline ? "PC 离线"
+                                 : (st->refreshing ? "刷新中" : st->weather));
 
     rlcd_blit(cv_buffer());
 }

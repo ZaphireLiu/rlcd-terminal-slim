@@ -80,14 +80,48 @@ static bool parse_id(const char *begin, const char *end, uint32_t *out)
             return false;
         }
     }
-    if (v == 0) {
-        return false;
-    }
+    /* 0 表示所有项目（不做 project_id 过滤） */
     *out = (uint32_t)v;
     return true;
 }
 
-/* "42:工作, 87:生活"；非法项跳过。返回非法项个数。 */
+/* 解析 ID 列表 "3+10+11"；0 只能单独出现。成功返回 true。 */
+static bool parse_id_list(const char *begin, const char *end, cfg_project_t *proj)
+{
+    proj->id_count = 0;
+    const char *p = begin;
+    while (p < end) {
+        const char *plus = memchr(p, '+', (size_t)(end - p));
+        const char *seg_end = plus ? plus : end;
+        uint32_t id = 0;
+        if (!parse_id(p, seg_end, &id)) {
+            return false;
+        }
+        if (id == 0) {
+            if (begin != p || seg_end != end) {
+                return false;   /* 0 不能和其他 ID 混排 */
+            }
+            proj->id_count = 0;
+            return true;
+        }
+        if (proj->id_count >= CFG_PROJECT_MAX_IDS) {
+            return false;
+        }
+        for (int i = 0; i < proj->id_count; i++) {
+            if (proj->ids[i] == id) {
+                return false;
+            }
+        }
+        proj->ids[proj->id_count++] = id;
+        if (!plus) {
+            break;
+        }
+        p = plus + 1;
+    }
+    return proj->id_count > 0;
+}
+
+/* "42:工作, 87:生活, 3+10+11:游戏"；非法项跳过。返回非法项个数。 */
 static int parse_projects(app_config_t *cfg, const char *value)
 {
     int bad = 0;
@@ -102,7 +136,6 @@ static int parse_projects(app_config_t *cfg, const char *value)
         if (!colon) {
             bad++;
         } else {
-            uint32_t id = 0;
             const char *name_begin = colon + 1;
             const char *name_end   = end;
             while (name_begin < name_end &&
@@ -114,12 +147,14 @@ static int parse_projects(app_config_t *cfg, const char *value)
                 name_end--;
             }
 
-            if (!parse_id(p, colon, &id) || name_begin == name_end) {
+            cfg_project_t parsed;
+            memset(&parsed, 0, sizeof(parsed));
+            if (!parse_id_list(p, colon, &parsed) || name_begin == name_end) {
                 bad++;
             } else if (cfg->project_count < (int)(sizeof(cfg->projects) /
                                                   sizeof(cfg->projects[0]))) {
                 cfg_project_t *proj = &cfg->projects[cfg->project_count];
-                proj->id = id;
+                *proj = parsed;
                 copy_span_utf8(proj->name, sizeof(proj->name), name_begin,
                                (size_t)(name_end - name_begin));
                 cfg->project_count++;

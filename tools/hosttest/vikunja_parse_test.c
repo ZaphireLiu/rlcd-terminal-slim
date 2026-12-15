@@ -79,8 +79,8 @@ static void test_v2_envelope(void)
 
     const char *json =
         "{\"items\":["
-        "{\"title\":\"A\",\"due_date\":\"2026-01-02T03:04:05Z\",\"done\":false,\"priority\":3},"
-        "{\"title\":\"B\",\"due_date\":\"2025-12-31T23:59:59+08:00\",\"done\":true,\"priority\":5}"
+        "{\"title\":\"A\",\"due_date\":\"2026-01-02T03:04:05Z\",\"done\":false,\"priority\":3,\"project_id\":3},"
+        "{\"title\":\"B\",\"due_date\":\"2025-12-31T23:59:59+08:00\",\"done\":true,\"priority\":5,\"project_id\":10}"
         "],\"total\":2,\"total_pages\":4}";
 
     int pages = 0;
@@ -96,9 +96,11 @@ static void test_v2_envelope(void)
     expect(strcmp(list.items[0].due_hm, "03:04") == 0, "A due_hm", NULL);
     expect(list.items[0].done == false, "A done", NULL);
     expect(list.items[0].priority == 3, "A priority", NULL);
+    expect(list.items[0].project_id == 3, "A project_id", NULL);
 
     expect(list.items[1].done == true, "B done", NULL);
     expect(list.items[1].priority == 5, "B priority", NULL);
+    expect(list.items[1].project_id == 10, "B project_id", NULL);
 }
 
 static void test_v1_array(void)

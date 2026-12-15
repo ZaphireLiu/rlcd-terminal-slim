@@ -115,17 +115,35 @@ static void test_projects(void)
     expect(settings_apply_kv(&cfg, "projects", "42:工作, 87:生活") == SETTINGS_OK,
            "projects 正常", NULL);
     expect(cfg.project_count == 2, "projects 2 项", NULL);
-    expect(cfg.projects[0].id == 42 && strcmp(cfg.projects[0].name, "工作") == 0,
+    expect(cfg.projects[0].id_count == 1 && cfg.projects[0].ids[0] == 42 &&
+               strcmp(cfg.projects[0].name, "工作") == 0,
            "projects 第 1 项", NULL);
-    expect(cfg.projects[1].id == 87 && strcmp(cfg.projects[1].name, "生活") == 0,
+    expect(cfg.projects[1].id_count == 1 && cfg.projects[1].ids[0] == 87 &&
+               strcmp(cfg.projects[1].name, "生活") == 0,
            "projects 第 2 项", NULL);
+
+    base_config(&cfg);
+    expect(settings_apply_kv(&cfg, "projects", "3+10+11:游戏") == SETTINGS_OK,
+           "projects 多 ID", NULL);
+    expect(cfg.project_count == 1 && cfg.projects[0].id_count == 3 &&
+               cfg.projects[0].ids[0] == 3 && cfg.projects[0].ids[1] == 10 &&
+               cfg.projects[0].ids[2] == 11,
+           "多 ID 列表", NULL);
+
+    base_config(&cfg);
+    expect(settings_apply_kv(&cfg, "projects", "0:所有, 42:工作") == SETTINGS_OK,
+           "projects 含所有项目页", NULL);
+    expect(cfg.project_count == 2 && cfg.projects[0].id_count == 0 &&
+               strcmp(cfg.projects[0].name, "所有") == 0,
+           "id=0 表示所有项目", NULL);
 
     base_config(&cfg);
     expect(settings_apply_kv(&cfg, "projects", "abc:工作, 87:, :学习, 5:生活") ==
                SETTINGS_INVALID,
            "projects 含非法项", NULL);
     expect(cfg.project_count == 1, "非法项跳过，只留 1 项", NULL);
-    expect(cfg.projects[0].id == 5, "留下的是合法项 id=5", NULL);
+    expect(cfg.projects[0].id_count == 1 && cfg.projects[0].ids[0] == 5,
+           "留下的是合法项 id=5", NULL);
 
     base_config(&cfg);
     expect(settings_apply_kv(&cfg, "projects", "") == SETTINGS_OK, "projects 空", NULL);

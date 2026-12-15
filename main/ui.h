@@ -24,12 +24,14 @@ typedef struct {
     bool             stale;       /* 本次刷新失败，画面是旧数据 */
     int              page;        /* 当前页，从 0 开始 */
     const app_config_t *cfg;      /* 保留给后续配置相关渲染；可为 NULL */
-    const char      *banner;      /* 单行横幅（ntfy），为空则不显示 */
+    const char      *banner;      /* 单行横幅（ntfy），为空则任务区多显示一行 */
     const char      *weather;     /* 底栏右侧信息位，为空则不显示 */
     bool             offline;     /* USB 模式下 PC agent 离线：右侧覆盖显示 PC 离线 */
+    bool             refreshing;  /* 手动刷新进行中：底栏右侧显示“刷新中” */
 
     /* 项目切换：project_count > 0 时启用，project_name 可为 NULL 表示不启用 */
     const char      *project_name;
+    bool             project_all;     /* true = 所有项目页 */
     int              project_index;   /* 从 0 开始 */
     int              project_count;
     int              total_undone;    /* 项目内所有未完成数；<0 表示未知 */
@@ -39,11 +41,15 @@ typedef struct {
     const char      *lines[3];
 } ui_state_t;
 
-/** 每页可显示的任务行数 */
+/** 有 ntfy 横幅时每页任务行数；无横幅时占用横幅空位多显示一行 */
 #define UI_ROWS 9
+#define UI_ROWS_NO_BANNER 10
 
-/** 计算页数 */
-int ui_page_count(const vk_list_t *list);
+/** 当前界面每页可显示的任务行数 */
+int ui_rows_per_page(const ui_state_t *st);
+
+/** 按指定行数计算页数 */
+int ui_page_count(const vk_list_t *list, int rows);
 
 /** 按 st->mode 分发渲染 */
 void ui_render(const ui_state_t *st);

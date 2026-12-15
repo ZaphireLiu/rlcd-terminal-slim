@@ -17,8 +17,9 @@ ESP32-S3-RLCD-4.2（微雪 4.2" 全反射屏，400x300 单色）固件：定时�
 ## 功能
 
 - WiFi STA 连接 + SNTP 校时（aliyun / cn.pool / pool 三个服务器；无效时每小时重试）
-- 通过 Vikunja REST API 拉取 **所有设置了 due date 的任务**（含逾期），
-  服务端 `sort_by=due_date&order_by=asc`，客户端再按 epoch 排序兜底
+- 通过 Vikunja REST API **一次拉取所有项目的任务**（默认 `vk_filter` 下为所有设置了
+  due date 的未完成任务），服务端 `sort_by=due_date&order_by=asc`，客户端再按 epoch 排序兜底；
+  页面切换只做本地过滤，不再重新发起请求
 - 界面：表头（项目名/序号、日期/星期）、9 行任务、底栏（页码、共 due/项目未完成、今日、逾期）；
   右侧可选天气信息位（如 `多云 23°/15°`）
 - 行标记：实心小方块 = 未完成、`!` = 已逾期、`✓` = 已完成（标题加中划线）
@@ -26,7 +27,12 @@ ESP32-S3-RLCD-4.2（微雪 4.2" 全反射屏，400x300 单色）固件：定时�
   WiFi 重新拿到 IP 时立刻补刷一次
 - **BOOT 键短按翻页，长按（≥0.8s）立即刷新**
 - 配网 JSON 配置了多个 `projects` 时：表头显示 `项目名 n/N`，**KEY 短按切换下一个项目，
-  长按（≥0.8s）回到默认（第一项）**；切换会清空旧列表并立即重新拉取，重启回第一项
+  长按（≥0.8s）回到默认（第一项）**；切换直接使用最近一次刷新缓存并立即显示，重启回第一项。
+  单页可用 `id` 写一个项目 ID，或用数组合并最多 8 个项目；
+  `id: 0` 的条目表示“所有项目”页，都可与具体项目页按配置顺序混排。
+  多页时底栏“未完成”来自一次全量未完成任务统计；全量未完成超过 200 条（缓存上限）时
+  自动退回逐页 count 查询，USB 模式下则显示为未知
+- 页面显示的是上次刷新快照；需要立即更新时用 BOOT 长按刷新
 - 刷新后任务变少导致当前页越界时，停在新的最后一页（不会跳回第一页）
 - 隐藏已完成时，filter 会追加 `&& done = false`，响应体从 62KB 降到 12KB
 - HTTP 失败时保留旧画面并在底部显示错误
@@ -83,7 +89,10 @@ KEY(GPIO18) 3 秒清除已保存的配置。配网提交的 JSON 形如：
 ```
 
 必填：`version`、`wifi_ssid`、`wifi_pass`、`vk_url`、`vk_token`；其余可省略。
-`projects` 最多 8 项，每项为 Vikunja 项目 ID 与显示名；省略或为空数组时不做项目过滤，
+`projects` 最多 8 项，每项为 Vikunja 项目 ID（或 ID 数组）与显示名。`id` 写数组可让
+一个页面合并抓取多个指定项目（最多 8 个、不能重复），例如
+`{"id": [3, 10, 11], "name": "游戏"}`；`id` 写 `0` 表示不过滤项目的“所有”页
+（例如 `{"id": 0, "name": "所有"}`），可与具体项目混排。省略或为空数组时不做项目过滤，
 KEY 切换也不生效。`info_box=1` 时显示底栏右侧天气，必须同时提供 `weather_lat` /
 `weather_lon`（经纬度来自 Open-Meteo，无需 key，30 分钟更新一次）；`info_box=0`
 或省略则不拉天气。
@@ -139,7 +148,7 @@ idf.py -p /dev/ttyACM0 flash monitor
 - `docs/sd-config-plan.md`：SD 卡配置方案（已归档，改用 NVS + SoftAP）
 - `docs/SETTINGS.INI.example`：旧 INI 示例（已归档）
 - `docs/ui-preview.png`：界面预览
-- `docs/ref/`：硬件参考资料（引脚表、按键方向、电源/烧录、官方链接）
+- `docs/ref/`：硬件参考资料（引脚表、按键方向、V2 外形尺寸、电源/烧录、官方链接）
 
 ## 目录
 
@@ -181,5 +190,5 @@ uv venv .venv && . .venv/bin/activate && uv pip install freetype-py pillow
 python tools/genfont.py main/font_cjk16.h 16 \
     /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
     /usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf
-python tools/preview_ui.py main/font_cjk16.h tools/sample_tasks.json docs/ui-preview.png
+python tools/preview_ui.py main/font_cjk16.h tools/sample_tasks.json docs/ui-preview.png 24 10
 ```

@@ -17,8 +17,12 @@ typedef enum {
     CFG_LINK_USB,          /* 由 PC agent 通过 USB 供数（T1.5） */
 } cfg_link_t;
 
+#define CFG_MAX_PROJECTS     8
+#define CFG_PROJECT_MAX_IDS  8
+
 typedef struct {
-    uint32_t id;
+    uint32_t ids[CFG_PROJECT_MAX_IDS];
+    int      id_count;     /* 0 = 所有项目页（不做项目过滤） */
     char     name[24];     /* UTF-8，建议 ≤6 汉字 */
 } cfg_project_t;
 

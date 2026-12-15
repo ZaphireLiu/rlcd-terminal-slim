@@ -35,7 +35,8 @@ static const char *TAG = "app";
 
 #define TICK_MS 100
 
-static vk_list_t  s_list;      /* 当前显示，内容恒定有效 */
+static vk_list_t  s_master;    /* 最近一次成功刷新的全量任务缓存 */
+static vk_list_t  s_list;      /* 当前页面视图，内容恒定有效 */
 static vk_list_t  s_next;      /* 空闲缓冲，交给网络任务写入 */
 static ui_state_t s_ui;
 static char       s_err[96];
@@ -43,7 +44,7 @@ static char       s_banner[128];   /* ntfy 横幅，跨刷新保留 */
 static char       s_weather[64];   /* 天气文案，跨刷新保留 */
 static int        s_proj_idx;      /* 当前项目索引，不持久化；开机回 0 */
 static uint32_t   s_gen;           /* 请求代际：切换项目时递增，旧结果作废 */
-static int        s_undone_total = -1;   /* 项目内全部未完成数；-1 = 未知 */
+static int        s_page_undone[CFG_MAX_PROJECTS]; /* 各页未完成数；-1 = 未知 */
 static int64_t    s_banner_expires;      /* USB 模式通知过期时间；0 = 无过期 */
 
 #define WEATHER_OK_MS    (30 * 60 * 1000LL)
@@ -58,7 +59,7 @@ static void page_next(void)
 {
     s_ui.mode = UI_MODE_LIST;
     s_ui.page++;
-    if (s_ui.page >= ui_page_count(&s_list)) {
+    if (s_ui.page >= ui_page_count(&s_list, ui_rows_per_page(&s_ui))) {
         s_ui.page = 0;
     }
     ui_render(&s_ui);
@@ -66,7 +67,7 @@ static void page_next(void)
 
 static void clamp_page(void)
 {
-    const int pages = ui_page_count(&s_list);
+    const int pages = ui_page_count(&s_list, ui_rows_per_page(&s_ui));
     if (s_ui.page >= pages) {
         s_ui.page = pages - 1;
     }
@@ -75,48 +76,98 @@ static void clamp_page(void)
     }
 }
 
-static uint32_t current_project_id(const app_config_t *cfg)
+static void format_ids(const cfg_project_t *p, char *out, size_t cap)
 {
-    if (cfg->project_count <= 0 || s_proj_idx < 0 ||
-        s_proj_idx >= cfg->project_count) {
-        return 0;
+    size_t used = 0;
+    if (cap == 0) {
+        return;
     }
-    return cfg->projects[s_proj_idx].id;
+    out[0] = '\0';
+    for (int i = 0; i < p->id_count && i < CFG_PROJECT_MAX_IDS; i++) {
+        int n = snprintf(out + used, cap - used, "%s%" PRIu32,
+                         i == 0 ? "" : ",", p->ids[i]);
+        if (n < 0 || (size_t)n >= cap - used) {
+            break;
+        }
+        used += (size_t)n;
+    }
 }
 
-/* 切换项目：清空旧列表、作废在途请求，并显示切换提示。s_next 可能正被
- * 网络任务写入，这里不能碰；等旧结果返回时再丢弃并清理。 */
+static bool task_matches_page(const cfg_project_t *p, uint32_t project_id)
+{
+    if (p->id_count <= 0) {
+        return true;   /* 所有项目页 */
+    }
+    for (int i = 0; i < p->id_count && i < CFG_PROJECT_MAX_IDS; i++) {
+        if (p->ids[i] == project_id) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* 从全量缓存重建当前页面视图（本地过滤，不发网络请求） */
+static void rebuild_view(const app_config_t *cfg)
+{
+    s_list.count     = 0;
+    s_list.total     = 0;
+    s_list.truncated = s_master.truncated;
+    const cfg_project_t *p = NULL;
+    if (cfg->project_count > 0 && s_proj_idx >= 0 &&
+        s_proj_idx < cfg->project_count) {
+        p = &cfg->projects[s_proj_idx];
+    }
+    for (int i = 0; i < s_master.count; i++) {
+        const vk_task_t *t = &s_master.items[i];
+        if (p && !task_matches_page(p, t->project_id)) {
+            continue;
+        }
+        if (s_list.count < s_list.capacity) {
+            s_list.items[s_list.count++] = *t;
+        } else {
+            s_list.truncated = true;
+        }
+    }
+    s_list.total = s_list.count;
+}
+
+static int active_page_index(const app_config_t *cfg)
+{
+    if (cfg->project_count <= 0) {
+        return 0;
+    }
+    return (s_proj_idx >= 0 && s_proj_idx < CFG_MAX_PROJECTS) ? s_proj_idx : 0;
+}
+
+/* 切换项目：直接切缓存的本地视图，不再清空列表或重新拉取。 */
 static void switch_project(const app_config_t *cfg, int idx)
 {
     s_proj_idx = idx;
-    s_gen++;
-    s_list.count     = 0;
-    s_list.total     = 0;
-    s_list.truncated = false;
-    s_undone_total   = -1;
-    s_ui.page         = 0;
-    s_ui.stale        = false;
-    s_ui.status       = NULL;
-    s_ui.total_undone = -1;
+    s_ui.page          = 0;
     s_ui.project_name  = cfg->projects[idx].name;
+    s_ui.project_all   = cfg->projects[idx].id_count == 0;
     s_ui.project_index = idx;
     s_ui.project_count = cfg->project_count;
+    s_ui.total_undone  = s_page_undone[active_page_index(cfg)];
 
-    /* 保持 MESSAGE 模式，避免等待旧请求期间整分重绘把空列表画出来 */
-    s_ui.mode     = UI_MODE_MESSAGE;
-    s_ui.title    = "正在切换项目";
-    s_ui.lines[0] = cfg->projects[idx].name;
-    s_ui.lines[1] = "正在获取任务 ...";
-    s_ui.lines[2] = NULL;
+    rebuild_view(cfg);
+    s_ui.mode = UI_MODE_LIST;
 
-    ESP_LOGI(TAG, "switch project: %d/%d name=%s id=%" PRIu32 " gen=%" PRIu32,
+    char ids_buf[80];
+    format_ids(&cfg->projects[idx], ids_buf, sizeof(ids_buf));
+    ESP_LOGI(TAG, "switch project: %d/%d name=%s ids=[%s] cached=%d",
              idx + 1, cfg->project_count, cfg->projects[idx].name,
-             cfg->projects[idx].id, s_gen);
+             ids_buf, s_list.count);
     ui_render(&s_ui);
 }
 
 static void apply_banner(const fetch_result_t *res)
 {
+    if (res->banner_cleared) {
+        s_banner[0] = '\0';
+        ESP_LOGI(TAG, "banner cleared (expired/empty)");
+        return;
+    }
     if (!res->has_banner) {
         return;
     }
@@ -192,12 +243,17 @@ void app_main(void)
 
     key_start();
 
-    if (vk_list_init(&s_list) != ESP_OK || vk_list_init(&s_next) != ESP_OK) {
+    if (vk_list_init(&s_master) != ESP_OK || vk_list_init(&s_list) != ESP_OK ||
+        vk_list_init(&s_next) != ESP_OK) {
         ui_render_message("初始化失败", "内存不足，无法分配任务列表", NULL, NULL);
         ESP_LOGE(TAG, "task list allocation failed");
         for (;;) {
             vTaskDelay(pdMS_TO_TICKS(1000));
         }
+    }
+
+    for (int i = 0; i < CFG_MAX_PROJECTS; i++) {
+        s_page_undone[i] = -1;
     }
 
     memset(&s_ui, 0, sizeof(s_ui));
@@ -207,9 +263,11 @@ void app_main(void)
     s_ui.banner = s_banner;
     s_ui.weather = s_weather;
     s_ui.project_name  = cfg->project_count > 0 ? cfg->projects[0].name : NULL;
+    s_ui.project_all   = cfg->project_count > 0 &&
+                         cfg->projects[0].id_count == 0;
     s_ui.project_index = 0;
     s_ui.project_count = cfg->project_count;
-    s_ui.total_undone = s_undone_total;
+    s_ui.total_undone = s_page_undone[0];
 
     const bool usb_mode = cfg->link == CFG_LINK_USB;
     if (!usb_mode) {
@@ -328,6 +386,7 @@ void app_main(void)
             dirty_render = true;
         }
         if (dirty_render && s_ui.mode == UI_MODE_LIST && !s_ui.stale) {
+            clamp_page();
             ui_render(&s_ui);
         }
 
@@ -339,8 +398,9 @@ void app_main(void)
                     page_next();
                 } else if (ev.ev == KEY_EV_LONG) {
                     ESP_LOGI(TAG, "manual refresh");
-                    retries      = 0;
-                    want_refresh = true;
+                    retries        = 0;
+                    want_refresh   = true;
+                    s_ui.refreshing = true;
                     ui_render_message("正在刷新 ...", "BOOT 长按触发", NULL, NULL);
                 }
             } else if (ev.id == KEY_ID_USER) {
@@ -397,8 +457,7 @@ void app_main(void)
             }
             const bool want_weather = !usb_mode &&
                 app_config_weather_enabled(cfg) && now >= next_weather_ms;
-            if (!fetch_request(&s_next, current_project_id(cfg), s_gen,
-                               want_weather)) {
+            if (!fetch_request(&s_next, s_gen, want_weather)) {
                 next_fetch_ms = now + 1000;
             }
         }
@@ -406,6 +465,7 @@ void app_main(void)
         /* 处理结果：成功时交换双缓冲，失败保留旧画面并显示错误 */
         fetch_result_t res;
         if (fetch_poll_result(&res)) {
+            s_ui.refreshing = false;
             if (res.gen != s_gen) {
                 /* 切换项目前的旧请求：任务列表作废，横幅是全局信息照常更新 */
                 ESP_LOGI(TAG, "discard stale result (gen=%" PRIu32 " current=%" PRIu32 ")",
@@ -418,14 +478,26 @@ void app_main(void)
                 next_fetch_ms = now;
             } else {
                 if (res.err == ESP_OK) {
-                    const vk_list_t old = s_list;
-                    s_list      = s_next;   /* 新数据上位 */
-                    s_next      = old;      /* 旧数据挪到空闲位，下次覆写 */
+                    const vk_list_t old = s_master;
+                    s_master    = s_next;   /* 全量缓存上位 */
+                    s_next      = old;      /* 旧缓存挪到空闲位，下次覆写 */
+                    const int npages = cfg->project_count > 0
+                                           ? cfg->project_count : 1;
+                    for (int i = 0; i < npages && i < CFG_MAX_PROJECTS; i++) {
+                        if (res.page_undone[i] >= 0) {
+                            s_page_undone[i] = res.page_undone[i];
+                        }
+                    }
+                    s_ui.total_undone =
+                        s_page_undone[active_page_index(cfg)];
+                    rebuild_view(cfg);
                     s_ui.stale  = false;
                     s_ui.status = NULL;
                     retries     = 0;
-                    ESP_LOGI(TAG, "refreshed: %d tasks%s", s_list.count,
-                             s_list.truncated ? " (truncated)" : "");
+                    ESP_LOGI(TAG, "refreshed: %d tasks%s, view=%d",
+                             s_master.count,
+                             s_master.truncated ? " (truncated)" : "",
+                             s_list.count);
                 } else {
                     snprintf(s_err, sizeof(s_err), "%s",
                              res.err_msg[0] ? res.err_msg : "刷新失败");
@@ -445,10 +517,6 @@ void app_main(void)
                 /* 横幅只在取到新消息时更新；失败时保留上一条 */
                 apply_banner(&res);
                 apply_weather(&res, now, &next_weather_ms);
-                if (res.undone_total >= 0) {
-                    s_undone_total = res.undone_total;
-                    s_ui.total_undone = s_undone_total;
-                }
 
                 s_ui.updated_at = res.fetched_at;
                 s_ui.time_ok    = net_time_valid();

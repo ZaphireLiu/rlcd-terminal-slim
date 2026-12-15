@@ -97,11 +97,53 @@ static bool parse_projects(const cJSON *arr, app_config_t *cfg,
         }
         const cJSON *id = cJSON_GetObjectItemCaseSensitive(it, "id");
         const cJSON *nm = cJSON_GetObjectItemCaseSensitive(it, "name");
-        if (!cJSON_IsNumber(id) || id->valuedouble <= 0 ||
-            id->valuedouble > 4294967295.0) {
-            fail(res, "projects.id 必须是正整数", NULL);
+        cfg_project_t *proj = &cfg->projects[count];
+        memset(proj, 0, sizeof(*proj));
+
+        if (cJSON_IsNumber(id)) {
+            if (id->valuedouble < 0 || id->valuedouble > 4294967295.0) {
+                fail(res, "projects.id 必须是 0 到 4294967295 的整数"
+                          "（0 表示所有项目）", NULL);
+                return false;
+            }
+            const uint32_t v = (uint32_t)id->valuedouble;
+            if (v == 0) {
+                proj->id_count = 0;     /* 所有项目页 */
+            } else {
+                proj->ids[0]  = v;
+                proj->id_count = 1;
+            }
+        } else if (cJSON_IsArray(id)) {
+            const int nids = cJSON_GetArraySize(id);
+            if (nids <= 0 || nids > CFG_PROJECT_MAX_IDS) {
+                fail(res, "projects.id 数组长度必须是 1 到 8", NULL);
+                return false;
+            }
+            const cJSON *el = NULL;
+            int k = 0;
+            cJSON_ArrayForEach(el, id)
+            {
+                if (!cJSON_IsNumber(el) || el->valuedouble <= 0 ||
+                    el->valuedouble > 4294967295.0) {
+                    fail(res, "projects.id 数组只能包含 1 到 4294967295 的整数",
+                         NULL);
+                    return false;
+                }
+                const uint32_t v = (uint32_t)el->valuedouble;
+                for (int j = 0; j < k; j++) {
+                    if (proj->ids[j] == v) {
+                        fail(res, "projects.id 数组不能包含重复 ID", NULL);
+                        return false;
+                    }
+                }
+                proj->ids[k++] = v;
+            }
+            proj->id_count = k;
+        } else {
+            fail(res, "projects.id 必须是数字或 ID 数组", NULL);
             return false;
         }
+
         if (!cJSON_IsString(nm) || !nm->valuestring || !nm->valuestring[0]) {
             fail(res, "projects.name 必须是非空字符串", NULL);
             return false;
@@ -111,8 +153,7 @@ static bool parse_projects(const cJSON *arr, app_config_t *cfg,
             fail(res, "projects.name 太长（上限 23 字节）", NULL);
             return false;
         }
-        cfg->projects[count].id = (uint32_t)id->valuedouble;
-        memcpy(cfg->projects[count].name, nm->valuestring, len + 1);
+        memcpy(proj->name, nm->valuestring, len + 1);
         count++;
     }
     cfg->project_count = count;

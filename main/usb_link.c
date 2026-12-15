@@ -5,6 +5,7 @@
  * agent 只向本任务发送帧，本任务向 agent 发送很小的控制帧。
  * 入站读取必须用字节流 read()，不能用 fgets（长行会被驱动拆成多段）。
  */
+#include <inttypes.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -22,6 +23,7 @@
 #include "esp_timer.h"
 #include "cJSON.h"
 
+#include "app_config.h"
 #include "usb_link.h"
 #include "usb_proto.h"
 #include "vikunja.h"
@@ -124,6 +126,10 @@ static void handle_tasks(cJSON *root, const char *payload)
     const cJSON *gen_it    = cJSON_GetObjectItemCaseSensitive(root, "gen");
     const cJSON *err_it    = cJSON_GetObjectItemCaseSensitive(root, "error");
     const cJSON *undone_it = cJSON_GetObjectItemCaseSensitive(root, "total_undone");
+    const cJSON *undone_proj_it =
+        cJSON_GetObjectItemCaseSensitive(root, "undone_projects");
+    const cJSON *undone_trunc_it =
+        cJSON_GetObjectItemCaseSensitive(root, "undone_truncated");
     const cJSON *at_it     = cJSON_GetObjectItemCaseSensitive(root, "fetched_at");
 
     lock();
@@ -138,6 +144,9 @@ static void handle_tasks(cJSON *root, const char *payload)
     fetch_result_t res = { 0 };
     res.gen          = cJSON_IsNumber(gen_it) ? (uint32_t)gen_it->valuedouble : 0;
     res.undone_total = -1;
+    for (int i = 0; i < CFG_MAX_PROJECTS; i++) {
+        res.page_undone[i] = -1;
+    }
     res.fetched_at   = cJSON_IsNumber(at_it) ? (time_t)at_it->valuedouble : time(NULL);
 
     const char *err = (cJSON_IsString(err_it) && err_it->valuestring)
@@ -158,12 +167,58 @@ static void handle_tasks(cJSON *root, const char *payload)
             if (cJSON_IsNumber(undone_it)) {
                 res.undone_total = undone_it->valueint;
             }
+            const app_config_t *cfg = app_config_get();
+            const int npages = cfg->project_count > 0 ? cfg->project_count : 1;
+            const bool truncated = cJSON_IsTrue(undone_trunc_it);
+            if (!truncated && cJSON_IsArray(undone_proj_it)) {
+                for (int i = 0; i < npages && i < CFG_MAX_PROJECTS; i++) {
+                    res.page_undone[i] = 0;
+                }
+                const cJSON *pid = NULL;
+                cJSON_ArrayForEach(pid, undone_proj_it)
+                {
+                    if (!cJSON_IsNumber(pid)) {
+                        continue;
+                    }
+                    const uint32_t id = (uint32_t)pid->valuedouble;
+                    if (cfg->project_count <= 0) {
+                        res.page_undone[0]++;
+                        continue;
+                    }
+                    for (int i = 0; i < npages && i < CFG_MAX_PROJECTS; i++) {
+                        const cfg_project_t *p = &cfg->projects[i];
+                        if (p->id_count <= 0) {
+                            res.page_undone[i]++;
+                            continue;
+                        }
+                        for (int k = 0; k < p->id_count &&
+                                        k < CFG_PROJECT_MAX_IDS; k++) {
+                            if (p->ids[k] == id) {
+                                res.page_undone[i]++;
+                                break;
+                            }
+                        }
+                    }
+                }
+            } else if (cfg->project_count <= 0 &&
+                       cJSON_IsNumber(undone_it)) {
+                res.page_undone[0] = undone_it->valueint;
+            }
+            /* 截断时所有项目页仍可用全局 total_undone */
+            if (truncated && cJSON_IsNumber(undone_it)) {
+                for (int i = 0; i < npages && i < CFG_MAX_PROJECTS; i++) {
+                    if (cfg->project_count <= 0 ||
+                        cfg->projects[i].id_count <= 0) {
+                        res.page_undone[i] = undone_it->valueint;
+                    }
+                }
+            }
         }
     }
 
-    ESP_LOGI(TAG, "tasks result: gen=%u err=%s tasks=%d total=%d undone=%d",
+    ESP_LOGI(TAG, "tasks result: gen=%u err=%s tasks=%d total=%d undone=%d page1=%d",
              (unsigned)res.gen, esp_err_to_name(res.err),
-             dst->count, dst->total, res.undone_total);
+             dst->count, dst->total, res.undone_total, res.page_undone[0]);
     xQueueSend(s_res_queue, &res, portMAX_DELAY);
 }
 
@@ -291,7 +346,7 @@ void usb_link_init(void)
     xTaskCreate(usb_link_task, "usblink", USB_LINK_STACK, NULL, USB_LINK_PRIO, NULL);
 }
 
-bool usb_link_request(vk_list_t *dst, uint32_t project_id, uint32_t gen)
+bool usb_link_request(vk_list_t *dst, uint32_t gen)
 {
     if (!dst) {
         return false;
@@ -307,8 +362,7 @@ bool usb_link_request(vk_list_t *dst, uint32_t project_id, uint32_t gen)
 
     char sub[96];
     snprintf(sub, sizeof(sub),
-             "{\"type\":\"sub\",\"project_id\":%u,\"gen\":%u}",
-             (unsigned)project_id, (unsigned)gen);
+             "{\"type\":\"sub\",\"gen\":%" PRIu32 "}", gen);
     if (!send_json(sub)) {
         lock();
         s_pending = false;

@@ -15,7 +15,7 @@ extern "C" {
 void usb_link_init(void);
 
 /** 发起一次任务请求（发送 sub 帧）；已有请求在途时返回 false */
-bool usb_link_request(vk_list_t *dst, uint32_t project_id, uint32_t gen);
+bool usb_link_request(vk_list_t *dst, uint32_t gen);
 
 bool usb_link_busy(void);
 bool usb_link_poll_result(fetch_result_t *out);

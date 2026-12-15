@@ -42,20 +42,33 @@ type notifyMsg struct {
 }
 
 type tasksMsg struct {
-	Type        string         `json:"type"`
-	ProjectID   uint32         `json:"project_id"`
-	Gen         uint32         `json:"gen"`
-	FetchedAt   int64          `json:"fetched_at"`
-	Total       int            `json:"total"`
-	TotalUndone *int           `json:"total_undone,omitempty"`
-	Error       string         `json:"error,omitempty"`
-	Items       []vikunja.Item `json:"items"`
+	Type            string         `json:"type"`
+	IDs             []uint32       `json:"ids,omitempty"`
+	Gen             uint32         `json:"gen"`
+	FetchedAt       int64          `json:"fetched_at"`
+	Total           int            `json:"total"`
+	TotalUndone     *int           `json:"total_undone,omitempty"`
+	UndoneProjects  []uint32       `json:"undone_projects,omitempty"`
+	UndoneTruncated bool           `json:"undone_truncated,omitempty"`
+	Error           string         `json:"error,omitempty"`
+	Items           []vikunja.Item `json:"items"`
 }
 
 type inboundEnvelope struct {
-	Type      string `json:"type"`
-	ProjectID uint32 `json:"project_id"`
-	Gen       uint32 `json:"gen"`
+	Type      string    `json:"type"`
+	IDs       *[]uint32 `json:"ids"`
+	ProjectID *uint32   `json:"project_id"`
+	Gen       uint32    `json:"gen"`
+}
+
+func (e *inboundEnvelope) projectIDs() []uint32 {
+	if e.IDs != nil {
+		return *e.IDs
+	}
+	if e.ProjectID != nil && *e.ProjectID != 0 {
+		return []uint32{*e.ProjectID}
+	}
+	return nil
 }
 
 type Agent struct {
@@ -120,7 +133,7 @@ func (a *Agent) onLog(line string) {
 	log.Printf("[LOG] %s", clean)
 }
 
-func (a *Agent) startTasks(ctx context.Context, st *state, projectID, gen uint32) {
+func (a *Agent) startTasks(ctx context.Context, st *state, gen uint32) {
 	st.mu.Lock()
 	if st.taskCancel != nil {
 		st.taskCancel()
@@ -131,34 +144,37 @@ func (a *Agent) startTasks(ctx context.Context, st *state, projectID, gen uint32
 
 	go func() {
 		start := time.Now()
-		res, err := vikunja.Fetch(tctx, a.cfg, projectID, nil)
+		res, err := vikunja.Fetch(tctx, a.cfg, nil, nil)
 		if tctx.Err() != nil {
 			return
 		}
 		msg := tasksMsg{
-			Type:      "tasks",
-			ProjectID: projectID,
-			Gen:       gen,
-			FetchedAt: time.Now().Unix(),
-			Total:     0,
-			Items:     []vikunja.Item{},
+			Type:            "tasks",
+			Gen:             gen,
+			FetchedAt:       time.Now().Unix(),
+			Total:           0,
+			UndoneProjects:  []uint32{},
+			UndoneTruncated: false,
+			Items:           []vikunja.Item{},
 		}
 		if err != nil {
 			msg.Error = err.Error()
 			msg.FetchedAt = time.Now().Unix()
-			log.Printf("tasks project=%d gen=%d failed (%v): %v",
-				projectID, gen, time.Since(start).Round(time.Millisecond), err)
+			log.Printf("tasks all gen=%d failed (%v): %v",
+				gen, time.Since(start).Round(time.Millisecond), err)
 		} else {
 			msg.FetchedAt = res.FetchedAt
 			msg.Total = res.Total
 			msg.TotalUndone = res.Undone
+			msg.UndoneProjects = res.UndoneProjects
+			msg.UndoneTruncated = res.UndoneTruncated
 			msg.Items = res.Items
 			undone := -1
 			if res.Undone != nil {
 				undone = *res.Undone
 			}
-			log.Printf("tasks project=%d gen=%d: %d items, total=%d undone=%d (%v)",
-				projectID, gen, len(res.Items), res.Total, undone,
+			log.Printf("tasks all gen=%d: %d items, total=%d undone=%d (%v)",
+				gen, len(res.Items), res.Total, undone,
 				time.Since(start).Round(time.Millisecond))
 		}
 		if err := a.link.SendJSON(msg); err != nil {
@@ -180,9 +196,9 @@ func (a *Agent) onFrame(ctx context.Context, st *state, payload []byte) {
 		a.sendPing()
 		a.resendState(st)
 	case "sub":
-		log.Printf("sub project_id=%d gen=%d", env.ProjectID, env.Gen)
+		log.Printf("sub gen=%d", env.Gen)
 		a.resendState(st)
-		a.startTasks(ctx, st, env.ProjectID, env.Gen)
+		a.startTasks(ctx, st, env.Gen)
 	case "pong":
 		// board liveness; no action
 	default:

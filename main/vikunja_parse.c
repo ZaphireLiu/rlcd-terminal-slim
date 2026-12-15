@@ -150,6 +150,7 @@ int vk_parse_page(vk_list_t *list, const char *json, int *total_pages)
         const cJSON *title = cJSON_GetObjectItemCaseSensitive(it, "title");
         const cJSON *done  = cJSON_GetObjectItemCaseSensitive(it, "done");
         const cJSON *prio  = cJSON_GetObjectItemCaseSensitive(it, "priority");
+        const cJSON *pid   = cJSON_GetObjectItemCaseSensitive(it, "project_id");
 
         if (!cJSON_IsString(due) || !due->valuestring) {
             continue;
@@ -168,6 +169,10 @@ int vk_parse_page(vk_list_t *list, const char *json, int *total_pages)
         t->due_epoch = epoch;
         t->done      = cJSON_IsTrue(done);
         t->priority  = cJSON_IsNumber(prio) ? (uint8_t)prio->valueint : 0;
+        t->project_id =
+            (cJSON_IsNumber(pid) && pid->valuedouble > 0 &&
+             pid->valuedouble <= 4294967295.0)
+                ? (uint32_t)pid->valuedouble : 0;
 
         /* due_date 字符串是用户本地时区，直接取字符即可 */
         memcpy(t->due_md, due->valuestring + 5, 5);   /* MM-DD */

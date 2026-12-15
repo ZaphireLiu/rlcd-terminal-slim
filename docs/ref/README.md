@@ -2,7 +2,7 @@
 
 本目录整理微雪 **ESP32-S3-RLCD-4.2**（4.2" 全反射屏）的硬件资料，供本仓库开发、接线和排查问题时快速查阅。
 
-资料以 **官方文档 + 原理图 + 官方示例 + 实物照片** 为准；最后核对时间：**2026-10-29**。
+资料以 **官方文档 + 原理图 + 官方示例 + 实物照片** 为准；引脚最后核对时间：**2026-10-29**，外形尺寸补充于 **2026-12-15**。
 
 > 本目录只保留整理后的事实、链接和自绘示意图，不复制厂商 PDF/图片；原理图按 [sources.md](sources.md) 里的链接下载。
 
@@ -35,9 +35,11 @@
 ## 文件
 
 - [board-hardware.md](board-hardware.md)：板卡概览、GPIO 表、排针、电源/按键、显示/I²C/音频/SD/电池等外设连接和设计限制。
+- [mechanical.md](mechanical.md)：V2 外形尺寸、显示区、安装孔、V1/V2 厚度差异与打壳注意事项。
 - [buttons.md](buttons.md)：三个顶部按键的物理方向、原理图网络、固件用法、下载模式操作。
 - [sources.md](sources.md)：官方文档、原理图、示例、数据手册、社区参考和核对记录。
 - [diagrams/button-order.svg](diagrams/button-order.svg)：正面/背面按键顺序示意图。
+- [diagrams/board-dimensions-v2.svg](diagrams/board-dimensions-v2.svg)：V2 外形尺寸与安装孔示意图。
 
 ## 本仓库里直接相关的代码/文档
 

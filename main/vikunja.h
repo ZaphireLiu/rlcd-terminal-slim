@@ -18,6 +18,7 @@ typedef struct {
     char     due_md[6];             /* "10-29" */
     char     due_hm[6];             /* "23:30"（00:00 表示只有日期） */
     time_t   due_epoch;             /* 用于排序/比较，UTC */
+    uint32_t project_id;            /* 任务直接所属项目，0 = 未知 */
     uint8_t  priority;
     bool     done;
 } vk_task_t;
@@ -48,6 +49,15 @@ esp_err_t vk_fetch(vk_list_t *list, const char *base, const char *token,
  */
 esp_err_t vk_count(const char *base, const char *token, const char *filter,
                    int *total, char *err, size_t err_len);
+
+/**
+ * 拉取匹配 filter 的所有任务的 project_id（包含没有 due date 的任务）。
+ * 最多写入 max 个 ID；超过时 *truncated=true。*total 返回服务端 total。
+ */
+esp_err_t vk_fetch_project_ids(const char *base, const char *token,
+                               const char *filter, uint32_t *out, int max,
+                               int *out_count, int *total, bool *truncated,
+                               char *err, size_t err_len);
 
 #ifdef __cplusplus
 }

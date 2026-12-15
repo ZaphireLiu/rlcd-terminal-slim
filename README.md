@@ -10,7 +10,7 @@ ESP32-S3-RLCD-4.2（微雪 4.2" 全反射屏，400x300 单色）固件：定时�
 | 模组 | ESP32-S3-WROOM-1-N16R8（16MB Flash / 8MB Octal PSRAM） |
 | 屏幕 | ST7305，300x400 物理，横屏使用 400x300，1bpp 单色 |
 | 屏幕接口 | SPI3：MOSI=12 SCK=11 DC=5 CS=40 RST=41（TE=6 未使用） |
-| 按键 | BOOT(GPIO0)：短按翻页、长按刷新；KEY(GPIO18)：已接入采样、暂未绑定功能（M1b 用于项目切换）；PWR：开关机/复位（非 GPIO）。详见 [docs/ref/buttons.md](docs/ref/buttons.md) |
+| 按键 | BOOT(GPIO0)：短按翻页、长按刷新；KEY(GPIO18)：短按切换项目、长按回默认项目；PWR：开关机/复位（非 GPIO）。详见 [docs/ref/buttons.md](docs/ref/buttons.md) |
 | 其他 | I2C SDA=13 SCL=14（RTC PCF85063 / SHTC3，本固件未使用） |
 | 烧录口 | Type-C 直连芯片 USB-Serial/JTAG（`/dev/ttyACM0`），无外置 UART 桥 |
 
@@ -24,6 +24,8 @@ ESP32-S3-RLCD-4.2（微雪 4.2" 全反射屏，400x300 单色）固件：定时�
 - 默认每 **600 秒**刷新；失败自动快重试（15s → 30s → 回到 600s）；
   WiFi 重新拿到 IP 时立刻补刷一次
 - **BOOT 键短按翻页，长按（≥0.8s）立即刷新**
+- 配网 JSON 配置了多个 `projects` 时：表头显示 `项目名 n/N`，**KEY 短按切换下一个项目，
+  长按（≥0.8s）回到默认（第一项）**；切换会清空旧列表并立即重新拉取，重启回第一项
 - 刷新后任务变少导致当前页越界时，停在新的最后一页（不会跳回第一页）
 - 隐藏已完成时，filter 会追加 `&& done = false`，响应体从 62KB 降到 12KB
 - HTTP 失败时保留旧画面并在底部显示错误
@@ -74,6 +76,8 @@ KEY(GPIO18) 3 秒清除已保存的配置。配网提交的 JSON 形如：
 ```
 
 必填：`version`、`wifi_ssid`、`wifi_pass`、`vk_url`、`vk_token`；其余可省略。
+`projects` 最多 8 项，每项为 Vikunja 项目 ID 与显示名；省略或为空数组时不做项目过滤，
+KEY 切换也不生效。
 
 ### 按键测试模式
 

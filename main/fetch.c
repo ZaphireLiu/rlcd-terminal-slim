@@ -5,6 +5,7 @@
  * 列表由主循环持有并用双缓冲交接：请求时把空闲那份的指针交给本任务，
  * 任务只负责填数据，不分配也不释放。一次只有一个请求在途。
  */
+#include <inttypes.h>
 #include <stdio.h>
 #include <time.h>
 
@@ -26,6 +27,8 @@ static const char *TAG = "fetch";
 
 typedef struct {
     vk_list_t *dst;              /* 由主循环分配，任务只写入 */
+    uint32_t   project_id;       /* 0 = 不做项目过滤 */
+    uint32_t   gen;              /* 请求代际，结果原样回传 */
 } fetch_req_t;
 
 static QueueHandle_t s_req_queue;
@@ -35,9 +38,19 @@ static bool          s_busy;        /* 只在主任务里读写 */
 static ntfy_scan_t   s_ntfy_scan;
 
 /* 有 due date 的任务；已完成的一律不取（需求：只看未完成） */
-static void build_filter(const app_config_t *cfg, char *out, size_t len)
+static void build_filter(const app_config_t *cfg, uint32_t project_id,
+                         char *out, size_t len)
 {
-    snprintf(out, len, "%s && done = false", cfg->vk_filter);
+    int n;
+    if (project_id != 0) {
+        n = snprintf(out, len, "%s && done = false && project_id = %" PRIu32,
+                     cfg->vk_filter, project_id);
+    } else {
+        n = snprintf(out, len, "%s && done = false", cfg->vk_filter);
+    }
+    if (n < 0 || (size_t)n >= len) {
+        ESP_LOGW(TAG, "filter truncated (%d >= %u)", n, (unsigned)len);
+    }
 }
 
 static void fetch_task(void *arg)
@@ -50,11 +63,13 @@ static void fetch_task(void *arg)
         }
 
         const app_config_t *cfg = app_config_get();
-        char filter[160];
-        build_filter(cfg, filter, sizeof(filter));
+        char filter[192];
+        build_filter(cfg, req.project_id, filter, sizeof(filter));
 
         fetch_result_t res = { 0 };
-        ESP_LOGI(TAG, "fetch start");
+        res.gen = req.gen;
+        ESP_LOGI(TAG, "fetch start (project_id=%" PRIu32 " gen=%" PRIu32 ")",
+                 req.project_id, req.gen);
         res.err        = vk_fetch(req.dst, cfg->vk_url, cfg->vk_token, filter,
                                   res.err_msg, sizeof(res.err_msg));
         res.fetched_at = time(NULL);
@@ -82,12 +97,14 @@ void fetch_init(void)
     xTaskCreate(fetch_task, "fetch", FETCH_TASK_STACK, NULL, FETCH_TASK_PRIO, NULL);
 }
 
-bool fetch_request(vk_list_t *dst)
+bool fetch_request(vk_list_t *dst, uint32_t project_id, uint32_t gen)
 {
     if (s_busy || !dst) {
         return false;
     }
-    const fetch_req_t req = { .dst = dst };
+    const fetch_req_t req = {
+        .dst = dst, .project_id = project_id, .gen = gen,
+    };
     if (xQueueSend(s_req_queue, &req, 0) != pdTRUE) {
         return false;
     }

@@ -26,6 +26,11 @@ typedef struct {
     const app_config_t *cfg;      /* 底栏显示配置来源；可为 NULL */
     const char      *banner;      /* 单行横幅（ntfy），为空则不显示 */
 
+    /* 项目切换：project_count > 0 时启用，project_name 可为 NULL 表示不启用 */
+    const char      *project_name;
+    int              project_index;   /* 从 0 开始 */
+    int              project_count;
+
     /* 仅 UI_MODE_MESSAGE 使用；ui_render_message() 临时填充 */
     const char      *title;
     const char      *lines[3];

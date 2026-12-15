@@ -4,6 +4,7 @@
  * 按键事件由 key.c 的采样任务投递，HTTPS 由 fetch.c 的网络任务执行；
  * 这里只做状态更新和渲染，所以刷新期间按键仍然有响应。
  */
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -39,6 +40,8 @@ static vk_list_t  s_next;      /* 空闲缓冲，交给网络任务写入 */
 static ui_state_t s_ui;
 static char       s_err[96];
 static char       s_banner[128];   /* ntfy 横幅，跨刷新保留 */
+static int        s_proj_idx;      /* 当前项目索引，不持久化；开机回 0 */
+static uint32_t   s_gen;           /* 请求代际：切换项目时递增，旧结果作废 */
 
 static int64_t now_ms(void)
 {
@@ -64,6 +67,52 @@ static void clamp_page(void)
     if (s_ui.page < 0) {
         s_ui.page = 0;
     }
+}
+
+static uint32_t current_project_id(const app_config_t *cfg)
+{
+    if (cfg->project_count <= 0 || s_proj_idx < 0 ||
+        s_proj_idx >= cfg->project_count) {
+        return 0;
+    }
+    return cfg->projects[s_proj_idx].id;
+}
+
+/* 切换项目：清空旧列表、作废在途请求，并显示切换提示。s_next 可能正被
+ * 网络任务写入，这里不能碰；等旧结果返回时再丢弃并清理。 */
+static void switch_project(const app_config_t *cfg, int idx)
+{
+    s_proj_idx = idx;
+    s_gen++;
+    s_list.count     = 0;
+    s_list.truncated = false;
+    s_ui.page         = 0;
+    s_ui.stale        = false;
+    s_ui.status       = NULL;
+    s_ui.project_name  = cfg->projects[idx].name;
+    s_ui.project_index = idx;
+    s_ui.project_count = cfg->project_count;
+
+    /* 保持 MESSAGE 模式，避免等待旧请求期间整分重绘把空列表画出来 */
+    s_ui.mode     = UI_MODE_MESSAGE;
+    s_ui.title    = "正在切换项目";
+    s_ui.lines[0] = cfg->projects[idx].name;
+    s_ui.lines[1] = "正在获取任务 ...";
+    s_ui.lines[2] = NULL;
+
+    ESP_LOGI(TAG, "switch project: %d/%d name=%s id=%" PRIu32 " gen=%" PRIu32,
+             idx + 1, cfg->project_count, cfg->projects[idx].name,
+             cfg->projects[idx].id, s_gen);
+    ui_render(&s_ui);
+}
+
+static void apply_banner(const fetch_result_t *res)
+{
+    if (!res->has_banner) {
+        return;
+    }
+    snprintf(s_banner, sizeof(s_banner), "%s", res->banner);
+    ESP_LOGI(TAG, "banner: %s", s_banner);
 }
 
 void app_main(void)
@@ -131,6 +180,9 @@ void app_main(void)
     s_ui.list   = &s_list;
     s_ui.cfg    = cfg;
     s_ui.banner = s_banner;
+    s_ui.project_name  = cfg->project_count > 0 ? cfg->projects[0].name : NULL;
+    s_ui.project_index = 0;
+    s_ui.project_count = cfg->project_count;
 
     const bool was_wifi_failed = (prov == CFG_PROV_WIFI_FAILED);
     const int  attempts = was_wifi_failed ? 1 : 3;
@@ -186,19 +238,35 @@ void app_main(void)
     for (;;) {
         const int64_t now = now_ms();
 
-        /* 按键：短按翻页，长按刷新。刷新在独立任务里跑，这里不会被卡住。 */
+        /* 按键：BOOT 翻页/刷新；KEY 切换项目/回默认项。都在独立任务里跑。 */
         key_event_t ev;
         while (key_next_event(&ev)) {
-            if (ev.id != KEY_ID_BOOT) {
-                continue;   /* KEY 键留给 M1b 的项目切换 */
-            }
-            if (ev.ev == KEY_EV_SHORT) {
-                page_next();
-            } else if (ev.ev == KEY_EV_LONG) {
-                ESP_LOGI(TAG, "manual refresh");
-                retries      = 0;
-                want_refresh = true;
-                ui_render_message("正在刷新 ...", "BOOT 长按触发", NULL, NULL);
+            if (ev.id == KEY_ID_BOOT) {
+                if (ev.ev == KEY_EV_SHORT) {
+                    page_next();
+                } else if (ev.ev == KEY_EV_LONG) {
+                    ESP_LOGI(TAG, "manual refresh");
+                    retries      = 0;
+                    want_refresh = true;
+                    ui_render_message("正在刷新 ...", "BOOT 长按触发", NULL, NULL);
+                }
+            } else if (ev.id == KEY_ID_USER) {
+                const int n = cfg->project_count;
+                if (n <= 1) {
+                    continue;
+                }
+                int idx = s_proj_idx;
+                if (ev.ev == KEY_EV_SHORT) {
+                    idx = (s_proj_idx + 1) % n;
+                } else if (ev.ev == KEY_EV_LONG) {
+                    idx = 0;
+                }
+                if (idx == s_proj_idx) {
+                    continue;
+                }
+                switch_project(cfg, idx);
+                retries       = 0;
+                next_fetch_ms = now;
             }
         }
 
@@ -230,7 +298,7 @@ void app_main(void)
                 ui_render_message("正在获取任务 ...", cfg->vk_url, NULL, NULL);
                 first_fetch = false;
             }
-            if (!fetch_request(&s_next)) {
+            if (!fetch_request(&s_next, current_project_id(cfg), s_gen)) {
                 next_fetch_ms = now + 1000;
             }
         }
@@ -238,55 +306,62 @@ void app_main(void)
         /* 处理结果：成功时交换双缓冲，失败保留旧画面并显示错误 */
         fetch_result_t res;
         if (fetch_poll_result(&res)) {
-            if (res.err == ESP_OK) {
-                const vk_list_t old = s_list;
-                s_list      = s_next;   /* 新数据上位 */
-                s_next      = old;      /* 旧数据挪到空闲位，下次覆写 */
-                s_ui.stale  = false;
-                s_ui.status = NULL;
-                retries     = 0;
-                ESP_LOGI(TAG, "refreshed: %d tasks%s", s_list.count,
-                         s_list.truncated ? " (truncated)" : "");
+            if (res.gen != s_gen) {
+                /* 切换项目前的旧请求：任务列表作废，横幅是全局信息照常更新 */
+                ESP_LOGI(TAG, "discard stale result (gen=%" PRIu32 " current=%" PRIu32 ")",
+                         res.gen, s_gen);
+                s_next.count     = 0;
+                s_next.truncated = false;
+                apply_banner(&res);
+                next_fetch_ms = now;
             } else {
-                snprintf(s_err, sizeof(s_err), "%s",
-                         res.err_msg[0] ? res.err_msg : "刷新失败");
-                s_ui.stale  = true;
-                s_ui.status = s_err;
-                if (retries < 3) {
-                    retries++;
+                if (res.err == ESP_OK) {
+                    const vk_list_t old = s_list;
+                    s_list      = s_next;   /* 新数据上位 */
+                    s_next      = old;      /* 旧数据挪到空闲位，下次覆写 */
+                    s_ui.stale  = false;
+                    s_ui.status = NULL;
+                    retries     = 0;
+                    ESP_LOGI(TAG, "refreshed: %d tasks%s", s_list.count,
+                             s_list.truncated ? " (truncated)" : "");
+                } else {
+                    snprintf(s_err, sizeof(s_err), "%s",
+                             res.err_msg[0] ? res.err_msg : "刷新失败");
+                    s_ui.stale  = true;
+                    s_ui.status = s_err;
+                    if (retries < 3) {
+                        retries++;
+                    }
+                    ESP_LOGW(TAG, "refresh failed: %s", s_err);
                 }
-                ESP_LOGW(TAG, "refresh failed: %s", s_err);
+
+                /* 空闲缓冲可能带着失败时写了一半的数据，清掉计数；缓冲区本身复用 */
+                s_next.count     = 0;
+                s_next.truncated = false;
+
+                /* 横幅只在取到新消息时更新；失败时保留上一条 */
+                apply_banner(&res);
+
+                s_ui.updated_at = res.fetched_at;
+                s_ui.time_ok    = net_time_valid();
+                s_ui.ip         = net_ip_str();
+                clamp_page();
+                s_ui.mode = UI_MODE_LIST;
+                ui_render(&s_ui);
+
+                /* 失败后快重试：15s -> 30s -> 回到正常周期 */
+                int interval = cfg->refresh_s;
+                if (retries == 1) {
+                    interval = 15;
+                } else if (retries == 2) {
+                    interval = 30;
+                }
+                next_fetch_ms = now + (int64_t)interval * 1000;
+                ESP_LOGI(TAG, "next refresh in %ds (retries=%d)", interval, retries);
+                ESP_LOGD(TAG, "heap: int=%u psram=%u",
+                         (unsigned)esp_get_free_heap_size(),
+                         (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
             }
-
-            /* 空闲缓冲可能带着失败时写了一半的数据，清掉计数；缓冲区本身复用 */
-            s_next.count     = 0;
-            s_next.truncated = false;
-
-            /* 横幅只在取到新消息时更新；失败时保留上一条 */
-            if (res.has_banner) {
-                snprintf(s_banner, sizeof(s_banner), "%s", res.banner);
-                ESP_LOGI(TAG, "banner: %s", s_banner);
-            }
-
-            s_ui.updated_at = res.fetched_at;
-            s_ui.time_ok    = net_time_valid();
-            s_ui.ip         = net_ip_str();
-            clamp_page();
-            s_ui.mode = UI_MODE_LIST;
-            ui_render(&s_ui);
-
-            /* 失败后快重试：15s -> 30s -> 回到正常周期 */
-            int interval = cfg->refresh_s;
-            if (retries == 1) {
-                interval = 15;
-            } else if (retries == 2) {
-                interval = 30;
-            }
-            next_fetch_ms = now + (int64_t)interval * 1000;
-            ESP_LOGI(TAG, "next refresh in %ds (retries=%d)", interval, retries);
-            ESP_LOGD(TAG, "heap: int=%u psram=%u",
-                     (unsigned)esp_get_free_heap_size(),
-                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
         }
 
         /* 每分钟重画表头时钟 */

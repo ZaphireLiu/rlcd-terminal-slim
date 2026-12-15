@@ -16,11 +16,9 @@
 
 static const char *WD[] = { "日", "一", "二", "三", "四", "五", "六" };
 
-static void header(void)
+static void header(const ui_state_t *st)
 {
     cv_fill_rect(0, 0, CV_W, HEADER_H, false);
-
-    cv_text(8, 3, "待办", 0, true);
 
     char buf[64];
     time_t now = time(NULL);
@@ -31,8 +29,26 @@ static void header(void)
     } else {
         snprintf(buf, sizeof(buf), "--:--");
     }
-    int w = cv_text_width(buf);
-    cv_text(CV_W - 8 - w, 3, buf, 0, true);
+    int date_w = cv_text_width(buf);
+    int date_x = CV_W - 8 - date_w;
+    int left_w = date_x - 8 - 10;
+
+    if (st->project_name && st->project_name[0] && st->project_count > 0) {
+        char suffix[32];
+        snprintf(suffix, sizeof(suffix), " %d/%d",
+                 st->project_index + 1, st->project_count);
+        int suffix_w = cv_text_width(suffix);
+        int name_max = left_w - suffix_w;
+        if (name_max < 16) {
+            name_max = 16;
+        }
+        int x = cv_text(8, 3, st->project_name, name_max, true);
+        cv_text(x, 3, suffix, 0, true);
+    } else {
+        cv_text(8, 3, "待办", left_w, true);
+    }
+
+    cv_text(date_x, 3, buf, 0, true);
 
     cv_hline(0, HEADER_H, CV_W, false);
 }
@@ -50,7 +66,7 @@ int ui_page_count(const vk_list_t *list)
 static void render_list(const ui_state_t *st)
 {
     cv_clear(true);
-    header();
+    header(st);
 
     const vk_list_t *list = st->list;
     int shown = 0;
@@ -108,7 +124,16 @@ static void render_list(const ui_state_t *st)
     }
 
     if (!shown) {
-        cv_text(CV_W / 2 - 48, CV_H / 2 - 8, "暂无待办", 0, false);
+        const char *empty = "暂无待办";
+        if (st->stale && st->status) {
+            /* 切换项目后拉取失败时列表为空，别把"加载失败"误报成"暂无待办" */
+            empty = "加载失败";
+        } else if (st->project_name && st->project_name[0] &&
+                   st->project_count > 0) {
+            empty = "该项目暂无待办";
+        }
+        int w = cv_text_width(empty);
+        cv_text((CV_W - w) / 2, CV_H / 2 - 8, empty, 0, false);
     }
 
     /* ntfy 横幅：占第 9 行与底栏之间的空档，单行截断 */

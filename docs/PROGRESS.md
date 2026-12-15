@@ -4,7 +4,7 @@
 > 按 due date 升序显示所有设置了 due date 的任务。
 > 截止：北京时间 2026-10-29 08:45
 
-最后更新：**2026-12-14（文档整理；功能记录截至 2026-10-29）**
+最后更新：**2026-12-15（M1b 项目切换代码完成）**
 
 ![界面预览](ui-preview.png)
 
@@ -335,6 +335,42 @@ I (1232) prov: http server ready on 192.168.4.1
 
   说明失败后的单次重试和 STA→AP 原地切换都正常；断电后「路由器恢复→自动
   回到列表」这条成功分支尚未现场验证（代码路径与失败分支相反）。
+
+## 0.10 M1b 项目切换（2026-12-15）
+
+配置里的 `projects`（最多 8 项）开始生效；`project_count == 0` 时行为与之前完全一致。
+
+| 模块 | 内容 |
+| --- | --- |
+| `main/fetch.h/c` | 请求携带 `project_id` 与代际 `gen`，结果原样回传；filter 追加 `&& project_id = N`；filter/编码/URL 缓冲分别加宽到 192/640/896 并带截断 WARN |
+| `main/main.c` | KEY 短按切下一个项目（循环）、长按 ≥0.8 s 回第一项；切换时清空旧列表、`page=0`、`gen++`、显示「正在切换项目」并立即拉取 |
+| 旧请求处理 | `gen` 不匹配时丢弃任务列表/错误状态，但 `has_banner` 照常更新（横幅是全局信息）；若请求在途，等它返回后立刻拉当前项目 |
+| `main/ui.c` | 表头左侧 `项目名 n/N`（名称限宽、保留序号与日期）；无任务显示「该项目暂无待办」；空列表 + 失败显示「加载失败」，底栏仍显示具体错误 |
+| 保持 MESSAGE 模式 | 等旧请求期间整分重绘不会把空列表画出来；结果返回后恢复列表模式 |
+| 重启行为 | 项目索引不持久化，重启回第一项 |
+
+验证（不接板）：
+
+- [x] `./tools/build.sh test` 全部通过（ini/settings/vikunja_parse/ntfy/config_json）
+- [x] `./tools/build.sh build` 通过，无 warning；`build/rlcd-terminal-slim.bin` 0x1688E0
+- [ ] 实机验收（见下）
+
+实机验收清单：
+
+- [ ] 配 3 个项目，KEY 短按循环切换，表头序号与列表内容正确
+- [ ] KEY 长按回第一项；已在第一项时不重复拉取
+- [ ] 无任务项目显示「该项目暂无待办」
+- [ ] 重启后回到第一项
+- [ ] 刷新进行中切项目：旧结果被丢弃，最终停在最后选中的项目；横幅仍可更新
+- [ ] 切换后拉取失败（断网/非法地址）：中间显示「加载失败」，底栏显示具体错误
+- [ ] `projects` 为空时行为零回归
+- [ ] 最长项目名不挤掉序号/日期
+
+**saved filter 评估（2026-12-15）**：只读探测 Vikunja v2.7.0：
+`GET /api/v2/filters` 与 `GET /api/v1/filters` 均 405；`GET /api/v2/filters/{id}` 可读单条
+（`filters.filter` / `sort_by` / `order_by` / `filter_include_nulls`）；saved filter 以负 ID
+伪项目出现在 `GET /api/v2/projects`，`/api/v2/projects/-N/tasks` 可拉任务。
+结论：技术上能读，但发现入口、token 身份差异和 filter 语法兼容不稳，本期不做。
 
 ## 1. 当前状态
 

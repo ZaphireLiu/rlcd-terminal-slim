@@ -94,14 +94,15 @@ void vk_list_free(vk_list_t *list)
 esp_err_t vk_fetch(vk_list_t *list, const char *base, const char *token,
                    const char *filter, char *err, size_t err_len)
 {
-    char filter_enc[512];
+    /* 最坏情况：利用满 128 字节 vk_filter + 追加的条件，每个字符都被编码成 3 字节 */
+    char filter_enc[640];
     vk_url_encode(filter, filter_enc, sizeof(filter_enc));
     list->count     = 0;
     list->truncated = false;
     int total_pages = 0;
 
     for (int page = 1; page <= VK_MAX_PAGES; page++) {
-        char url[768];
+        char url[896];
         snprintf(url, sizeof(url),
                  "%s/api/v2/tasks?per_page=%d&page=%d&sort_by=due_date&order_by=asc&filter=%s",
                  base, VK_PAGE_SIZE, page, filter_enc);

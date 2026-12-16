@@ -120,9 +120,19 @@ int cv_text(int x, int y, const char *s, int max_w, bool white)
         }
         const font_glyph_t *g = font_lookup(cp);
         const int adv = g ? (g->adv ? g->adv : g->w) : FONT16_H;
+        const bool last = (s[n] == '\0');
         if (x + adv > limit) {
-            if (ell_w && x + ell_w <= limit) {
+            if (ell && x + ell_w <= limit) {
                 glyph_draw(x, y, ell, white);
+                return x + ell_w;
+            }
+            return x;
+        }
+        /* 后面还有字但放不下“下一个字 + …”时，提前给省略号留位置 */
+        if (!last && ell && ell_w && x + adv + ell_w > limit) {
+            if (x + ell_w <= limit) {
+                glyph_draw(x, y, ell, white);
+                return x + ell_w;
             }
             return x;
         }

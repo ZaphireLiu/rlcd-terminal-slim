@@ -1,6 +1,8 @@
 idf_component_register(
     SRCS
         "main.c"
+        "batt.c"
+        "batt_logic.c"
         "key.c"
         "fetch.c"
         "app_config.c"
@@ -37,4 +39,5 @@ idf_component_register(
         mbedtls
         lwip
         esp_http_server
+        esp_adc
 )

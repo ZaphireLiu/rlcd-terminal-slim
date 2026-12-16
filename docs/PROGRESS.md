@@ -1,17 +1,16 @@
 # 进度记录 · Vikunja 待办 & 消息终端
 
 > 在 ESP32-S3-RLCD-4.2 上用原生 ESP-IDF 实现：按 due date 升序显示 Vikunja 任务，
-> 支持项目切换、ntfy 横幅、底栏统计与天气；可通过 WiFi 直连或 USB PC agent 取数。
-> 原 2026-10-29 的交付截止已过，项目转入持续迭代；当前处于 **T1/T1.5 代码完成、待现场验收** 阶段。
+> 支持项目切换、ntfy 横幅、底栏统计与天气、表头电池图标；可通过 WiFi 直连或 USB PC agent 取数。
+> 原 2026-10-29 的交付截止已过，项目转入持续迭代；当前处于 **代码与纯远程验证完成、待现场验收** 阶段。
 
-最后更新：**2026-12-15（文档整理：同步当前状态与待验收项）**
+最后更新：**2026-12-17（Linux PC agent 本机评估：构建/自动枚举/任务天气/ntfy 长连接/强杀离线/复位与拔插）**
 
 ![界面预览](ui-preview.png)
 
 > 预览图由 `tools/preview_ui.py` 用同一份点阵字体和同一套布局参数在 PC 上渲染，
 > 与固件 `main/ui.c` 一一对应（数据为虚构样例，非真实任务）。
-> **注意：该图尚未同步 M1b/M2 后的项目表头和新底栏（页码/共 due/未完成/今日/逾期 + 右侧天气），
-> 待现场验收时重新生成。**
+> 2026-12-16 已同步 M1b 项目表头、M2 底栏/天气和电池图标；实际屏幕效果仍需现场确认。
 
 > 下面第 0.x 节按时间顺序记录开发过程与当时的实测，术语/布局可能已被后续里程碑取代；
 > **当前实现与待验收状态以第 1 节为准**。
@@ -85,7 +84,7 @@ WiFi、SNTP、HTTPS（含 Let's Encrypt 证书链校验）、Vikunja 拉取全�
 
 - [x] `idf.py build` 干净通过、无 warning
 - [x] 全仓无 `wait_seconds` / `key_poll` 残留引用
-- [ ] `tools/preview_ui.py` 重新生成 `docs/ui-preview.png`，确认布局未变（本机缺 freetype，未跑）
+- [x] `tools/preview_ui.py` 重新生成 `docs/ui-preview.png`，同步当前布局（2026-12-16）
 
 **B. 实机**
 
@@ -460,6 +459,58 @@ I app: next refresh in 600s (retries=0)
 - [ ] 屏幕视觉：底栏 `PC 离线` 覆盖、回车后天气恢复、USB 模式任务渲染与 WiFi 一致（远程看不到）
 - [ ] USB 模式下 KEY 切项目（板子已发 `sub` 逻辑已复用，但只有 1 个项目，未现场按键验证）
 
+## 0.13 电池电压检测（2026-12-16）
+
+| 模块 | 内容 |
+| --- | --- |
+| `main/batt.c/h` | GPIO4 / ADC1_CH3，板上 200 kΩ/100 kΩ 1/3 分压；12 dB 衰减 + curve fitting 校准（失败回退线性）；每次 16 次采样平均，再 EMA 平滑 |
+| `main/batt_logic.c/h` | 纯逻辑：电压分档与 EMA，抽离后可在主机侧测试 |
+| 分档 | ≥4.10 V 4 格；≥3.90 V 3 格；≥3.75 V 2 格；≥3.60 V 1 格；其余空电；<3.40 V 低电叹号 |
+| `main/ui.c` | 表头电池图标（日期左侧）；`battery_always=0` 时仅 1 格/空电/低电显示，2–4 格隐藏 |
+| 配置 | `battery_always`（默认 1）写入配网 JSON / NVS `reserved` 位 `0x02`，不升 NVS 版本，旧配置兼容 |
+| 刷新 | 启动时采样一次，主循环每 30 s 采样一次；显示等级或警告变化才重绘 |
+| 主机测试 | 新增 `tools/hosttest/batt_logic_test.c`（分档边界、警告阈值、EMA 初值/舍入/收敛）；`config_json_test` 补 `battery_always` 默认值/0/越界用例 |
+| 预览 | `tools/preview_ui.py` 同步 M1b/M2/电池布局并重新生成 `docs/ui-preview.png` |
+
+验证（不接板，2026-12-16 全部通过）：
+
+- [x] `./tools/build.sh test`：ini / settings / usb_proto / batt_logic / vikunja_parse / ntfy / config_json / weather 全部通过
+- [x] `./tools/build.sh build`：无 warning；`build/rlcd-terminal-slim.bin` 0x16eb60
+- [x] agent：`go test ./...`、`go vet ./...`、Windows amd64 交叉编译通过
+- [x] `docs/ui-preview.png` 已按当前布局重新生成
+- [ ] 实机 ADC 读数对比万用表、电量阈值标定、表头视觉与低电行为（见 `PLAN_FieldChecklist.md`）
+
+## 0.14 现场验收（2026-12-16）
+
+按 [`PLAN_FieldChecklist.md`](PLAN_FieldChecklist.md) 做 WiFi/屏幕/按键/失败路径现场验收；
+PC Agent/USB、电池仪器项、打壳与需要改真实任务数量/断路由器项按要求暂缓。
+
+| 发现/完成 | 说明 |
+| --- | --- |
+| 修复截断省略号 | `main/canvas.c` 与 `tools/preview_ui.py`：截断时原先没有给末尾 `…` 预留宽度且返回值停在省略号起点，导致长任务标题/长横幅末尾没有 `…`，表头长项目名还可能被 `n/N` 覆盖；改为预留 `ell_w` 并返回省略号后的 x 坐标，现场复测长横幅/长标题/长项目名均正常 |
+| 已验证 | 10/9 行列表、表头/底栏/天气、`info_box=0` 留空、空态两种文案、ntfy 真实消息/超长截断/TTL 清空、BOOT 翻页/刷新中翻页/长按/连按、KEY 4 项循环/长按/空项目/重启回第 1 项、精简配置 KEY 无效、KEY 重置取消与按满 3 秒进 AP、不可达 Vikunja/ntfy 地址下重试与天气独立；错误 WiFi 3 次→重启→1 次→AP 及断电重启再试 1 次 |
+| 待确认 | 按键测试模式 BOOT 原始边沿抖动偏高（`bounce=12~58`，KEY `0~2`），正式固件去抖后功能正常；`s_gen` 在全量缓存设计下未递增（旧结果不丢弃，日志无 `discard stale result`），与清单文案不一致 |
+| 未测/待条件 | 真实断网恢复与天气失败保留、任务变少页越界、时钟无效底栏、超长天气文案、30 分钟连续运行、万用表/多档电池电压/低电行为/静态电流、外壳结构、USB 拔插 10 次/底栏刷新中/Windows 实机 |
+
+`./tools/build.sh test` 在修复后重新全量通过；最终已恢复原 NVS 配置并刷回正式固件
+（`CONFIG_APP_DEBUG_SERIAL` 关闭，`CONFIG_APP_MODE_TODO=y`）。
+
+## 0.15 PC Agent Linux 本机评估（2026-12-17）
+
+用本机 Go 1.27.4 对 `agent/` 做 Linux 实机评估；板子临时导入 `"link":"usb"` 配置后刷回正式固件，评估结束保留 USB 配置供后续 Windows 实机测试。
+
+| 项 | 结果 |
+| --- | --- |
+| 构建/单元测试 | `go test ./...`、`go vet ./...` 通过；`dist/rlcd-agent` 与 Windows amd64 交叉编译通过 |
+| 串口连接 | 自动枚举 `/dev/ttyACM0` 成功；`-port /dev/ttyACM0` 手动指定成功；串口不存在时日志提示并自动重试 |
+| USB 启动链路 | 板子 `source=NVS link=usb` / `waiting for PC agent` / `usb link task ready` / `weather: via agent`，屏显 `正在等待 PC ...`；agent 启动后 `agent online` → `sub gen=0` → 14 tasks / undone 27 → `refreshed: 14 tasks, view=14`，天气 `阴 1°/-5°` 与 WiFi 模式一致 |
+| ntfy 长连接 | 真实消息发布后 0.10s 到 agent `notify`、约 0.1s 到板子 `banner`；TTL=30s 消息约 29.5s 后 `banner expired` 并 `notify cleared`，屏显出现/消失正常 |
+| 多项目切换 | USB 模式下现场 4 项循环正常；`switch project: ... cached=1/0/6/14`，每次 `sub gen=0` → `refreshed: ... view=1/0/6/14`（agent 返回全量任务、板子本地过滤） |
+| 强杀/重启 | `kill -9` 后 27.88s 板子 `pc agent offline`，现场确认 `PC 离线` + 旧列表保留；重启 agent 0.05s 自动连接、0.76s 刷新，恢复列表/天气并消失 |
+| 手动复位 | PWR 实际为长按关机 + 短按开机；重启时 agent 检测 `Port has been closed` → 断开重试 → 约 5s 重连，板子 `time synced from agent`、`weather updated`、`sub gen=0`、`refreshed: 14 tasks, view=14` |
+| 物理拔插 | 现场完成 1 次 USB 拔插：agent 断开并持续 `serial open /dev/ttyACM0 failed: no such file or directory`，插回后自动重连，板子重启并恢复时间/天气/任务；**10 次未做** |
+| 观察 | agent 在板子 30s 离线超时内快速重启时板子仍 online，不会立即补刷 `sub`，旧列表保留至下次周期/按键；超时离线后再恢复会立即补刷 |
+
 ## 1. 当前状态
 
 ### 代码状态
@@ -474,8 +525,9 @@ I app: next refresh in 600s (retries=0)
 | M1c ntfy 横幅 | ✅ 代码完成，公共 ntfy 与现场 TTL 流程验证过 |
 | M2 底栏统计 + 天气 | ✅ 代码完成；实机日志验证了计数、天气、任务刷新；屏幕视觉待现场 |
 | T1.5 PC agent | ✅ 代码完成；USB 实机日志验证了任务/计数/天气/心跳/离线/通知路径；Windows 待现场 |
-| 屏幕最终视觉 | ⏳ **待现场肉眼确认**（远程只能看串口日志） |
-| 现场交互验收 | ⏳ **待现场**（翻页、长按、多项目切换、拔插、睡眠恢复等） |
+| 电池电压检测 | ✅ 代码与纯远程验证完成（分档/EMA 主机测试、编译、预览图）；实机标定与视觉待现场 |
+| 屏幕最终视觉 | ✅ WiFi 与 Linux USB 模式已完成现场肉眼确认；电池多档/低电档待仪器条件 |
+| 现场交互验收 | ✅ BOOT/KEY/重置/按键测试/Linux agent 已验证；USB 10 次拔插、Windows 睡眠恢复与部分断网项待现场 |
 
 主机测试与构建：
 
@@ -485,16 +537,20 @@ I app: next refresh in 600s (retries=0)
 
 ### 待现场验收（汇总）
 
-完整细节见第 0.3、0.10、0.11、0.12 节；这里只列现场必须确认的项目：
+完整细节与操作步骤已整理到 [`PLAN_FieldChecklist.md`](PLAN_FieldChecklist.md)；
+这里只列截至 2026-12-17 仍待确认的项目：
 
-- [ ] 屏幕视觉：列表/表头/底栏/横幅/天气，以及 `PC 离线` 覆盖
-- [ ] BOOT 短按翻页、长按刷新；刷新中翻页；连按 20 次
-- [ ] 3 个项目 KEY 循环切换、长按回第一项、无任务项目文案、重启回第一项
-- [ ] 失败/恢复路径：断网、切换后失败、恢复网络补刷、路由器恢复后断电重启
+- [x] 屏幕视觉：列表/表头/底栏/横幅/天气，以及 USB `PC 离线` 覆盖（2026-12-16/17）
+- [x] BOOT 短按翻页、长按刷新；刷新中翻页；连按 20 次（2026-12-16）
+- [x] KEY 循环切换、长按回第一项、无任务项目文案、重启回第一项（WiFi/USB 均已验证）
+- [x] Linux PC agent：USB 启动、数据一致、KEY 切换、ntfy 长连接、强杀离线/重启、手动复位（2026-12-17）
+- [ ] 失败/恢复路径：真实断网、切换后失败、恢复网络补刷、路由器恢复后断电重启、天气失败保留、任务越界
+- [ ] 电池：万用表对比 ADC、阈值标定、`battery_always` 两档低电、低电警告、静态电流
 - [ ] 连续运行 ≥ 30 分钟
-- [ ] USB：Windows 串口枚举/重连、拔插 10 次、PC 睡眠 5 分钟后恢复
-- [ ] USB：真实 ntfy 消息端到端、`PC 离线` 显示与恢复
-- [ ] 按键测试模式（电平/抖动/波形）
+- [ ] USB：物理拔插 10 次（仅 1 次）、底栏 `刷新中` 状态
+- [ ] USB：Windows 串口枚举/重连、10 次拔插、PC 睡眠 5 分钟后恢复、中文日志
+- [ ] 按键测试模式 BOOT 原始抖动确认（界面/日志功能已验证）
+- [ ] 外壳与结构（打壳阶段）
 
 ## 2. 已完成的工作
 
@@ -614,6 +670,8 @@ cd <项目目录>
 
 - [`PLAN_Roadmap.md`](PLAN_Roadmap.md)：**开发路线图**——T1（待办 + 消息终端）到 T2（多应用）的
   已定决策、里程碑、改动清单与验收标准。后续开发以它为准。
+- [`PLAN_FieldChecklist.md`](PLAN_FieldChecklist.md)：**现场验收清单**——远程无法验证的屏幕视觉、
+  按键交互、物理拔插、电池实测与 Windows 实机项目。
 - [`../agent/README.md`](../agent/README.md)：PC agent 的构建、运行与串口注意事项。
 - [`PLAN_T1Scope.md`](PLAN_T1Scope.md)：T1 是否保留 ntfy 通知、采用哪种通知形态的决策对照表，
   附各方案对配置字段与工期的影响。
@@ -627,9 +685,9 @@ cd <项目目录>
 
 ## 7. 后续待办
 
-- [ ] 现场验收：见第 1 节汇总与第 0.10/0.11/0.12 节清单
-- [ ] 重新生成 `docs/ui-preview.png`，同步 M1b 表头与 M2 底栏
-- [ ] 清理 `PLAN_Roadmap.md` 中与 `PROGRESS.md` 不同步的验收 checkbox
+- [ ] 现场验收：按 [`PLAN_FieldChecklist.md`](PLAN_FieldChecklist.md) 逐项确认（第 1 节有汇总）
+- [x] 重新生成 `docs/ui-preview.png`，同步 M1b 表头、M2 底栏与电池图标（2026-12-16）
+- [x] 清理 `PLAN_Roadmap.md` 中已完成的远程验收 checkbox（2026-12-16）
 - [ ] T2 app 框架：先定多应用切换交互，再实现 `app_t` / overlay
 - [ ] 打壳：外壳、供电、静态电流实测与续航估算
 - [ ] saved filter：已评估，暂缓

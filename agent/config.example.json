@@ -11,6 +11,7 @@
     {"id": 1, "name": "项目名"}
   ],
   "info_box": 1,
+  "battery_always": 1,
   "weather_lat": 39.90,
   "weather_lon": 116.40,
   "ntfy_url": "https://ntfy.example.com",

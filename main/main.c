@@ -19,6 +19,7 @@
 #include "sdkconfig.h"
 
 #include "app_config.h"
+#include "batt.h"
 #include "canvas.h"
 #include "config_store.h"
 #include "debug_serial.h"
@@ -268,6 +269,9 @@ void app_main(void)
     s_ui.project_index = 0;
     s_ui.project_count = cfg->project_count;
     s_ui.total_undone = s_page_undone[0];
+    s_ui.battery_level = -1;
+    s_ui.battery_warning = false;
+    s_ui.battery_always = cfg->battery_always != 0;
 
     const bool usb_mode = cfg->link == CFG_LINK_USB;
     if (!usb_mode) {
@@ -320,8 +324,15 @@ void app_main(void)
     s_ui.time_ok = net_time_valid();
     s_ui.ip      = usb_mode ? "" : net_ip_str();
 
+    if (batt_init() == ESP_OK) {
+        batt_update();
+        s_ui.battery_level = batt_level();
+        s_ui.battery_warning = batt_warning();
+    }
+
     int     retries       = 0;
     int64_t next_fetch_ms = now_ms();
+    int64_t next_battery_ms = now_ms() + 30000;
     int64_t time_retry_ms = now_ms() + 3600000;
     int64_t header_next_ms = now_ms() + 60000;
     int64_t next_weather_ms = 0;   /* 0 = 首次拉取时顺带更新天气 */
@@ -336,6 +347,16 @@ void app_main(void)
     for (;;) {
         const int64_t now = now_ms();
         bool dirty_render = false;
+
+        /* 电池电压：30 秒采样一次，等级变化才触发重绘 */
+        if (now >= next_battery_ms) {
+            next_battery_ms = now + 30000;
+            if (batt_update()) {
+                s_ui.battery_level = batt_level();
+                s_ui.battery_warning = batt_warning();
+                dirty_render = true;
+            }
+        }
 
         /* USB 模式：同步时间有效性、在线状态与异步天气/通知 */
         if (usb_mode) {

@@ -19,6 +19,7 @@ static const char *TAG = "cfgstore";
 #define CFG_MAGIC     0x524C4346u   /* "RLCF" */
 #define CFG_VERSION   2
 #define CFG_FLAG_WEATHER_COORDS 0x01u   /* reserved 位：经纬度已配置 */
+#define CFG_FLAG_BATT_LOW_ONLY  0x02u   /* reserved 位：电池仅在 1 格/空/低电时显示 */
 
 /* v1 旧布局：每个项目只有一个 id，仅用于读取迁移 */
 typedef struct {
@@ -89,7 +90,8 @@ static void to_wire(const app_config_t *cfg, cfg_wire_t *w)
     w->link          = (uint8_t)cfg->link;
     w->project_count = (uint8_t)cfg->project_count;
     w->info_box      = (uint8_t)cfg->info_box;
-    w->reserved      = cfg->weather_coords_set ? CFG_FLAG_WEATHER_COORDS : 0;
+    w->reserved      = (cfg->weather_coords_set ? CFG_FLAG_WEATHER_COORDS : 0)
+                     | (cfg->battery_always ? 0 : CFG_FLAG_BATT_LOW_ONLY);
     w->weather_lat   = cfg->weather_lat;
     w->weather_lon   = cfg->weather_lon;
     memcpy(w->wifi_ssid, cfg->wifi_ssid, sizeof(w->wifi_ssid));
@@ -123,6 +125,7 @@ static void from_wire(const cfg_wire_t *w, app_config_t *cfg)
     cfg->weather_lat = w->weather_lat;
     cfg->weather_lon = w->weather_lon;
     cfg->weather_coords_set = (w->reserved & CFG_FLAG_WEATHER_COORDS) != 0;
+    cfg->battery_always = (w->reserved & CFG_FLAG_BATT_LOW_ONLY) == 0;
     memcpy(cfg->wifi_ssid, w->wifi_ssid, sizeof(cfg->wifi_ssid));
     memcpy(cfg->wifi_pass, w->wifi_pass, sizeof(cfg->wifi_pass));
     memcpy(cfg->vk_url, w->vk_url, sizeof(cfg->vk_url));
@@ -155,6 +158,7 @@ static void from_wire_v1(const cfg_wire_v1_t *w, app_config_t *cfg)
     cfg->weather_lat = w->weather_lat;
     cfg->weather_lon = w->weather_lon;
     cfg->weather_coords_set = (w->reserved & CFG_FLAG_WEATHER_COORDS) != 0;
+    cfg->battery_always = (w->reserved & CFG_FLAG_BATT_LOW_ONLY) == 0;
     memcpy(cfg->wifi_ssid, w->wifi_ssid, sizeof(cfg->wifi_ssid));
     memcpy(cfg->wifi_pass, w->wifi_pass, sizeof(cfg->wifi_pass));
     memcpy(cfg->vk_url, w->vk_url, sizeof(cfg->vk_url));

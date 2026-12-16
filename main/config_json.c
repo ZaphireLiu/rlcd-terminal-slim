@@ -183,6 +183,7 @@ int config_json_parse(const char *json, app_config_t *out,
     cfg.src       = CFG_SRC_NVS;
     cfg.link      = CFG_LINK_WIFI;
     cfg.refresh_s = 600;
+    cfg.battery_always = 1;
     snprintf(cfg.vk_filter, sizeof(cfg.vk_filter), "%s", "due_date > 1970-01-02");
 
     const cJSON *version = cJSON_GetObjectItemCaseSensitive(root, "version");
@@ -199,7 +200,7 @@ int config_json_parse(const char *json, app_config_t *out,
     static const char *known[] = {
         "version", "wifi_ssid", "wifi_pass", "vk_url", "vk_token", "vk_filter",
         "refresh_s", "link", "projects", "ntfy_url", "ntfy_topic", "ntfy_token",
-        "info_box", "weather_lat", "weather_lon",
+        "info_box", "weather_lat", "weather_lon", "battery_always",
     };
     cJSON_ArrayForEach(it, root)
     {
@@ -244,6 +245,9 @@ int config_json_parse(const char *json, app_config_t *out,
     }
     if ((it = cJSON_GetObjectItemCaseSensitive(root, "info_box")) != NULL) {
         parse_int(it, "info_box", 0, 1, &cfg.info_box, res);
+    }
+    if ((it = cJSON_GetObjectItemCaseSensitive(root, "battery_always")) != NULL) {
+        parse_int(it, "battery_always", 0, 1, &cfg.battery_always, res);
     }
     bool has_lat = false;
     bool has_lon = false;

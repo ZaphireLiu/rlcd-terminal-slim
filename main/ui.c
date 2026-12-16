@@ -16,6 +16,25 @@
 
 static const char *WD[] = { "日", "一", "二", "三", "四", "五", "六" };
 
+#define BATT_ICON_W 26
+#define BATT_ICON_H 12
+#define BATT_GAP    8
+
+/* 表头为黑底白字，电池图标同样用白色绘制 */
+static void battery_icon(int x, int y, int level, bool warning)
+{
+    cv_frame(x, y, 23, BATT_ICON_H, true);
+    cv_fill_rect(x + 23, y + 3, 3, 6, true);
+    if (warning) {
+        cv_fill_rect(x + 11, y + 2, 2, 5, true);   /* 感叹号长边 */
+        cv_fill_rect(x + 11, y + 8, 2, 2, true);   /* 感叹号点 */
+    } else {
+        for (int i = 0; i < level && i < 4; i++) {
+            cv_fill_rect(x + 2 + i * 5, y + 2, 4, 8, true);
+        }
+    }
+}
+
 static void header(const ui_state_t *st)
 {
     cv_fill_rect(0, 0, CV_W, HEADER_H, false);
@@ -32,6 +51,13 @@ static void header(const ui_state_t *st)
     int date_w = cv_text_width(buf);
     int date_x = CV_W - 8 - date_w;
     int left_w = date_x - 8 - 10;
+    const bool show_batt = st->battery_level >= 0 &&
+                           (st->battery_always || st->battery_level <= 1);
+    if (show_batt) {
+        battery_icon(date_x - BATT_GAP - BATT_ICON_W, 7,
+                     st->battery_level, st->battery_warning);
+        left_w -= BATT_ICON_W + BATT_GAP;
+    }
 
     if (st->project_name && st->project_name[0] && st->project_count > 0) {
         char suffix[32];

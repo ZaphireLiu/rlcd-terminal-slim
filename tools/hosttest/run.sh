@@ -24,6 +24,10 @@ CFLAGS=(-std=c11 -Wall -Wextra -Werror -O1 -g -I main)
     -o "$OUT/usb_proto_test"
 "$OUT/usb_proto_test"
 
+"$CC" "${CFLAGS[@]}" tools/hosttest/batt_logic_test.c main/batt_logic.c \
+    -o "$OUT/batt_logic_test"
+"$OUT/batt_logic_test"
+
 IDF_PATH="${IDF_PATH:-$HOME/esp/esp-idf}"
 CJSON_DIR="$IDF_PATH/components/json/cJSON"
 if [ -f "$CJSON_DIR/cJSON.c" ] && [ -f build/config/sdkconfig.h ]; then

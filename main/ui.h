@@ -29,6 +29,12 @@ typedef struct {
     bool             offline;     /* USB 模式下 PC agent 离线：右侧覆盖显示 PC 离线 */
     bool             refreshing;  /* 手动刷新进行中：底栏右侧显示“刷新中” */
 
+    /* 电池图标：level < 0 未知，0 空电，1..4 格；warning 时显示低电叹号。
+     * battery_always=false 时仅 1 格/空/低电显示，2..4 格隐藏。 */
+    int              battery_level;
+    bool             battery_warning;
+    bool             battery_always;
+
     /* 项目切换：project_count > 0 时启用，project_name 可为 NULL 表示不启用 */
     const char      *project_name;
     bool             project_all;     /* true = 所有项目页 */

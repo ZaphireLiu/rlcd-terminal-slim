@@ -73,6 +73,7 @@ static void test_optional(void)
     expect(cfg.project_count == 0, "projects 默认空", NULL);
     expect(cfg.ntfy_topic[0] == '\0', "ntfy 默认空", NULL);
     expect(cfg.info_box == 0, "info_box 默认关闭", NULL);
+    expect(cfg.battery_always == 1, "battery_always 默认开启", NULL);
     expect(!cfg.weather_coords_set, "坐标默认未配置", NULL);
 }
 
@@ -118,6 +119,8 @@ static void test_required_and_unknown(void)
 static void test_ranges(void)
 {
     char buf[1024];
+    app_config_t cfg;
+    config_json_result_t res = { 0 };
     const char *fmt =
         "{\"version\":1,\"wifi_ssid\":\"a\",\"wifi_pass\":\"b\","
         "\"vk_url\":\"u\",\"vk_token\":\"t\"%s}";
@@ -132,6 +135,11 @@ static void test_ranges(void)
     parse_fail(buf, "info_box 旧模式 2 已废弃");
     snprintf(buf, sizeof(buf), fmt, ",\"info_box\":3");
     parse_fail(buf, "info_box 越界");
+    snprintf(buf, sizeof(buf), fmt, ",\"battery_always\":0");
+    expect(config_json_parse(buf, &cfg, &res) == 0, "battery_always=0", res.msg);
+    expect(cfg.battery_always == 0, "battery_always=0 生效", NULL);
+    snprintf(buf, sizeof(buf), fmt, ",\"battery_always\":2");
+    parse_fail(buf, "battery_always 越界");
     snprintf(buf, sizeof(buf), fmt, ",\"weather_lat\":91");
     parse_fail(buf, "weather_lat 越界");
     snprintf(buf, sizeof(buf), fmt, ",\"link\":\"bluetooth\"");

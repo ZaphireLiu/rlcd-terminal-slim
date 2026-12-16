@@ -50,6 +50,9 @@ typedef struct {
     float         weather_lat;
     float         weather_lon;
     bool          weather_coords_set;   /* 配置里显式提供了经纬度（区分真实的 0,0） */
+
+    /* 电池图标显示策略：1 = 一直显示，0 = 仅 1 格/空电/低电时显示 */
+    int           battery_always;
 } app_config_t;
 
 /** 是否启用底栏天气信息位（info_box=1 且经纬度已配置） */

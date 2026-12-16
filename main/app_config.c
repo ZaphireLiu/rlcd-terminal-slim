@@ -66,6 +66,7 @@ static void load_defaults(void)
     }
     s_cfg.refresh_s = CONFIG_APP_REFRESH_SECONDS;
     s_cfg.link      = CFG_LINK_WIFI;
+    s_cfg.battery_always = 1;
 
     /* ntfy 横幅：SD 配置优先，这里是编译期兜底 */
     snprintf(s_cfg.ntfy_url, sizeof(s_cfg.ntfy_url), "%s", CONFIG_APP_NTFY_URL);

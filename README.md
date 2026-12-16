@@ -23,6 +23,8 @@ ESP32-S3-RLCD-4.2（微雪 4.2" 全反射屏，400x300 单色）固件：定时�
 - 界面：表头（项目名/序号、日期/星期）、9 行任务、底栏（页码、共 due/项目未完成、今日、逾期）；
   右侧可选天气信息位（如 `多云 23°/15°`）
 - 行标记：实心小方块 = 未完成、`!` = 已逾期、`✓` = 已完成（标题加中划线）
+- 表头电池图标：GPIO4 / ADC1_CH3 采样 18650 电压，30 s 更新一次，
+  4 格电量 + 低电叹号；`battery_always` 控制是否始终显示
 - 默认每 **600 秒**刷新；失败自动快重试（15s → 30s → 回到 600s）；
   WiFi 重新拿到 IP 时立刻补刷一次
 - **BOOT 键短按翻页，长按（≥0.8s）立即刷新**
@@ -84,7 +86,8 @@ KEY(GPIO18) 3 秒清除已保存的配置。配网提交的 JSON 形如：
   "ntfy_token": "tk_ntfy",
   "info_box": 1,
   "weather_lat": 39.90,
-  "weather_lon": 116.40
+  "weather_lon": 116.40,
+  "battery_always": 1
 }
 ```
 
@@ -95,7 +98,8 @@ KEY(GPIO18) 3 秒清除已保存的配置。配网提交的 JSON 形如：
 （例如 `{"id": 0, "name": "所有"}`），可与具体项目混排。省略或为空数组时不做项目过滤，
 KEY 切换也不生效。`info_box=1` 时显示底栏右侧天气，必须同时提供 `weather_lat` /
 `weather_lon`（经纬度来自 Open-Meteo，无需 key，30 分钟更新一次）；`info_box=0`
-或省略则不拉天气。
+或省略则不拉天气。`battery_always=1`（默认）时表头始终显示电池图标；
+`battery_always=0` 时仅在 1 格、空电或低电警告时显示，2–4 格隐藏。
 
 ### PC agent（USB 模式）
 
@@ -143,6 +147,7 @@ idf.py -p /dev/ttyACM0 flash monitor
 - `docs/PLAN_Roadmap.md`：**开发路线图**（M0.5 → T2 的已定决策、里程碑、验收标准；当前事实来源）
 - `docs/PLAN_T1Scope.md`：T1 通知方案的决策对照表（已定：横幅，不做弹窗）
 - `docs/PROGRESS.md`：开发进度、踩坑、验证记录
+- `docs/PLAN_FieldChecklist.md`：**需要到设备旁完成的现场验收清单**（屏幕视觉、按键、拔插、电池实测等）
 - `agent/README.md`：PC agent 构建与运行说明
 - `docs/ntfy-evaluation.md`：ntfy 通知接入的实测数据与取舍依据（结论已归档）
 - `docs/sd-config-plan.md`：SD 卡配置方案（已归档，改用 NVS + SoftAP）
@@ -155,6 +160,8 @@ idf.py -p /dev/ttyACM0 flash monitor
 ```
 main/
   main.c            启动流程 / 100 ms 主循环 / 状态与渲染调度
+  batt.c            电池 ADC 采样与校准（GPIO4 / ADC1_CH3）
+  batt_logic.c      电压分档与 EMA 平滑（主机可测）
   key.c             非阻塞按键事件（短按/长按，两个键独立计时）
   fetch.c           网络任务：HTTPS 拉取后把结果投递给主循环
   app_config.c      配置抽象（M0.5 只有 Kconfig + secrets.h 来源）
@@ -180,7 +187,7 @@ tools/
   preview_ui.py     用样例数据渲染整套界面，见 docs/ui-preview.png
   sample_tasks.json 预览用虚构任务
   build.sh          一键 build / flash / monitor / test
-  hosttest/         主机侧单元测试（INI / 配置映射 / Vikunja 解析）
+  hosttest/         主机侧单元测试（配置/解析/协议/电池分档等，见 run.sh）
 ```
 
 生成字体（换字号或换字体时）：
@@ -190,5 +197,8 @@ uv venv .venv && . .venv/bin/activate && uv pip install freetype-py pillow
 python tools/genfont.py main/font_cjk16.h 16 \
     /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
     /usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf
-python tools/preview_ui.py main/font_cjk16.h tools/sample_tasks.json docs/ui-preview.png 24 10
+python tools/preview_ui.py main/font_cjk16.h tools/sample_tasks.json docs/ui-preview.png \
+    --project 工作 --project-count 3 --weather '多云 23°/15°' --battery 3 \
+    --banner '服务器将于今晚 23:00 维护' --total-undone 12 \
+    --now '2026-10-29T09:00:00+08:00'
 ```

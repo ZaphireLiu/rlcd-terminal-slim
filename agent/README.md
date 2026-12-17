@@ -27,6 +27,7 @@ GOOS=windows GOARCH=amd64 go build -o dist/rlcd-agent.exe ./cmd/rlcd-agent
 ```
 
 - 不指定 `-port` 时自动枚举 Espressif USB 串口（VID `303A`）
+- Windows 下启动时自动将控制台代码页切到 UTF-8；串口以 `DTR=false / RTS=false` 打开，避免关闭端口时触发板子复位
 - `config.example.json` 是脱敏格式示例；真实配置不要提交进仓库
 - agent 占用串口时不能同时使用 `idf.py monitor/flash`，烧录前先停止 agent
 

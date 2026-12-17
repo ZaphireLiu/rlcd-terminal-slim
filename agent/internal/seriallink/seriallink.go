@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -112,7 +113,14 @@ func (l *Link) Run(ctx context.Context, portFlag string, h Handlers) {
 			}
 			continue
 		}
-		port, err := serial.Open(name, &serial.Mode{BaudRate: 115200})
+		mode := &serial.Mode{BaudRate: 115200}
+		if runtime.GOOS == "windows" {
+			// usbser.sys 关闭句柄时会拉低 DTR/RTS，ESP32-S3 USB Serial/JTAG
+			// 会因此复位。Windows 下保持两路输出信号不激活，避免 agent
+			// 断开/退出时板子重启。
+			mode.InitialStatusBits = &serial.ModemOutputBits{DTR: false, RTS: false}
+		}
+		port, err := serial.Open(name, mode)
 		if err != nil {
 			log.Printf("serial open %s failed: %v", name, err)
 			if !sleepCtx(ctx, backoff) {

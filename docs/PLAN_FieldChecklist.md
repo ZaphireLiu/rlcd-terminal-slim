@@ -3,7 +3,8 @@
 > 记录必须在设备旁“看屏幕 + 动手操作/接仪器”才能验证的项目；纯远程（主机测试、编译、串口日志、PC 预览图）已完成，不在此重复。
 > 2026-12-16 现场验收：WiFi 模式与按键相关的屏幕/交互/失败路径已完成一轮，修复 1 个截断省略号 bug；
 > 2026-12-17 完成 Linux PC Agent 本机评估：USB 启动、渲染一致、KEY 切换、ntfy 长连接、强杀离线/重启恢复、手动复位、1 次物理拔插。
-> 剩余未测：电池仪器项与外壳、部分断网/天气失败/任务越界/30 分钟稳定性、USB 拔插 10 次、Windows 实机与 agent 相关细节确认项。
+> 2026-12-17 完成 Windows PC Agent 实机验收：自动枚举/手动端口、强杀离线与恢复（修复关闭串口复位板子）、中文日志与横幅（修复控制台 UTF-8）、物理拔插 5 次；睡眠 5 分钟与剩余 5 次拔插待补。
+> 剩余未测：电池仪器项与外壳、部分断网/天气失败/任务越界/30 分钟稳定性、USB 拔插补满 10 次、Windows 睡眠恢复。
 > 最后修改：2026-12-17
 
 ## 0. 验收前准备
@@ -29,7 +30,7 @@
 
 - **屏幕/视觉**：电池图标 2/1/空/低电档与 `battery_always` 低电显示（需电池电压条件）；时钟无效时底栏；超长天气文案截断；失败后保留旧列表（需真实断网）。
 - **交互/失败路径**：切换后断网失败显示；`切换过程中旧结果被丢弃` 设计与清单文案确认；按键测试 BOOT 原始抖动；真实断网/恢复、路由器恢复后断电重启成功分支、天气接口失败、ntfy 失败保留上一条、任务变少页码越界、连续运行 ≥30 分钟。
-- **USB / PC Agent**：USB 拔插 10 次（仅做 1 次）；底栏 `刷新中` 状态；Windows 实机全部项（自动枚举 COM、10 次拔插、强杀/重启、睡眠 5 分钟唤醒、中文日志）；agent 在 30s 离线超时内快速重启不立即补刷 `sub` 的行为确认。
+- **USB / PC Agent**：USB 拔插 10 次（Linux 1 次 + Windows 5 次，还差 5 次）；底栏 `刷新中` 状态；Windows 睡眠 5 分钟唤醒；agent 在 30s 离线超时内快速重启不立即补刷 `sub` 的行为已确认（Linux/Windows 一致）。Windows 自动枚举 COM、强杀/重启、中文日志/横幅已完成。
 - **电池与电源**：万用表对比、4.2/3.9/3.75/3.6/3.4 V 分档核对、阈值调整、低电放电行为、30s 采样观感、静态电流。
 - **外壳与结构**：打壳阶段全部项。
 
@@ -73,6 +74,20 @@
 - **手动复位**：PWR 实际操作是长按关机 + 短按重启；板子重启时 agent 经历 `serial read error: Port has been closed` → `serial disconnected` → 约 5s 后 `serial connected: /dev/ttyACM0`，板子 `time synced from agent`、`agent online`、`weather updated`、`sub gen=0`、`refreshed: 14 tasks, view=14`，屏显自动恢复列表。
 - **物理拔插（1 次）**：拔掉 Type-C 后日志 `serial read error: Port has been closed` → `serial disconnected` → 连续 `serial open /dev/ttyACM0 failed: no such file or directory`；插回后 `serial connected`，板子重启并 `time synced from agent`、`pc agent online`、`weather updated`、`sub gen=0`、`refreshed: 14 tasks, view=14`，屏显恢复。**反复 10 次尚未做。**
 - **观察**：若 agent 在板子尚未达到 30s 离线超时前快速重启，板子仍保持 online 状态，不会触发 `pc agent online` 的立即补刷 `sub`，旧列表继续保留，需等下次周期/按键刷新；离线超时后再恢复则会立即补刷。另 board 在 PWR 关机瞬间日志出现一次 `E BOD: Brownout detector was triggered`，属于断电过程，不作为 agent 失败。
+
+### 2026-12-17 Windows PC Agent 验收记录
+
+- **环境**：从 WSL 交叉编译 `agent/dist/rlcd-agent.exe`，通过 WSL→Windows PowerShell 隐藏窗口启动；板子接 Windows 宿主机 `COM5`（`USB\VID_303A&PID_1001&MI_00`）。
+- **构建/测试**：`go test ./...`、`go vet ./...` 通过；Linux/Windows 构建通过。
+- **自动枚举/手动端口**：无 `-port` 自动连上 `COM5`；`-port COM5` 正常；`-port COM99` 报 `Serial port not found` 并持续重试。
+- **数据链路**：`serial connected: COM5` → `hello sent` → 板子 `usblink: agent online` / `pc agent online, request tasks now` → `sub gen=0` → `tasks all gen=0: 12 items, total=12 undone=27` → `refreshed: 12 tasks, view=12`；天气 `阴 6°/-2°` 经 agent 下发；`ntfy stream connected`。
+- **ntfy/中文横幅**：真实消息到达并显示；TTL=30s 消息约 30s 后板子 `banner expired` → agent `notify cleared` → 板子 `banner: (empty)`；中文消息 `中文日志与横幅验收` 屏显与日志均无乱码。
+- **发现并修复 1（板子被复位）**：Windows `usbser.sys` 关闭串口句柄时拉低 DTR/RTS，导致 ESP32-S3 USB Serial/JTAG 复位，原 `Stop-Process` 后板子重启到等待页而非 `PC 离线`。已在 `agent/internal/seriallink/seriallink.go` 对 Windows 打开端口时设置 `InitialStatusBits{DTR:false, RTS:false}`；临时串口工具对照验证关闭不再复位。
+- **修复后断连/恢复**：停止 agent 35s，板子 uptime 连续未重启，30s 时日志 `W app: pc agent offline`，现场确认底栏 `PC 离线` + 旧列表保留；重启 agent 自动连接、`pc agent online` → `sub` → `refreshed: 12 tasks`，屏显恢复。
+- **快速重启观察**：停止 agent 约 5s 后重启，板子未到 30s 超时仍保持 online，日志无 `pc agent offline` 且未触发 `sub` 补刷，旧列表保留到下次周期/按键/BOOT 刷新；与 Linux 评估一致。
+- **发现并修复 2（控制台中文乱码）**：系统默认代码页 936，Go 输出 UTF-8 中文会乱码。新增 `agent/cmd/rlcd-agent/console_windows.go` 启动时设置 `SetConsoleOutputCP/SetConsoleCP(65001)`（非 Windows 空实现）；默认 cmd 窗口验证日志中文正常。
+- **物理拔插**：现场完成 5 次（每次拔出约 2–3s 再插回），日志 5 次 `Port has been closed` → `serial disconnected` → `未找到 Espressif USB 串口` → 约 7–13s 自动 `serial connected: COM5`；板子电池供电未重启、uptime 连续，屏幕列表/天气正常。**距 10 次还差 5 次**。
+- **睡眠 5 分钟**：用户要求稍后主动触发，未测。
 
 ## 1. 屏幕视觉（需要看屏/拍照）
 
@@ -179,7 +194,7 @@
 
 ## 4. USB / PC agent 现场项
 
-> 2026-12-17 已完成 **Linux 本机 PC agent** 评估；Windows 实机暂缓。
+> 2026-12-17 已完成 **Linux 本机 PC agent** 评估与 **Windows 实机**主要验收；Windows 睡眠 5 分钟与补满 10 次拔插待补。
 
 ### 固件侧（Linux PC agent 已验证）
 - [x] USB 模式启动：跳过 WiFi/SNTP，显示 `正在等待 PC ...`；启动 agent 后自动进入列表
@@ -207,11 +222,14 @@
 - [x] 串口不存在/拔插时自动重试并在设备重新出现后恢复
 - 观察：agent 在板子 30s 离线超时内快速重启时，板子仍保持 online，不会立即补刷 `sub`；旧列表保留，等下次周期/按键刷新。离线超时后再恢复会立即补刷。
 
-### Windows 实机（未测）
-- [ ] Windows 上 agent 自动枚举 USB 串口；失败时可 `-port COMx` 手动指定
-- [ ] Windows 拔插 USB 10 次、强杀/重启 agent 均能恢复
-- [ ] PC 睡眠 5 分钟后唤醒：串口重枚举、agent 重连、板子恢复任务/天气/时间
-- [ ] Windows 下中文日志/横幅无乱码
+### Windows 实机
+- [x] Windows 上 agent 自动枚举 USB 串口；失败时可 `-port COMx` 手动指定
+  - 2026-12-17：自动连上 `COM5`；`-port COM5` 正常；`-port COM99` 报 `Serial port not found` 并重试。
+- [x] 强杀/重启 agent 均能恢复（Windows 修复后：停止 35s 显示 `PC 离线` 且保留旧列表，重启自动重连并刷新；约 5s 快速重启不触发补刷）
+- [ ] Windows 拔插 USB 10 次：2026-12-17 完成 5 次，均约 7–13s 自动重连、板子未重启、屏幕正常；还差 5 次
+- [ ] PC 睡眠 5 分钟后唤醒：串口重枚举、agent 重连、板子恢复任务/天气/时间（本次暂缓，待主动触发）
+- [x] Windows 下中文日志/横幅无乱码
+  - 2026-12-17：默认 cmd 窗口验证 `weather: 阴 6°/-2°`、`notify: "中文日志与横幅验收"` 与板子横幅均正常。
 
 ## 5. 电池与电源（需要实物/仪器）
 
@@ -244,7 +262,7 @@
 - [x] `./tools/build.sh test`：ini / settings / usb_proto / batt_logic / vikunja_parse / ntfy / config_json / weather 全部通过
   - 2026-12-16 修复截断省略号后再次全量通过。
 - [x] `./tools/build.sh build`：无 warning
-- [x] agent：`go test ./...`、`go vet ./...`、Windows amd64 交叉编译
+- [x] agent：`go test ./...`、`go vet ./...`、Windows amd64 交叉编译（2026-12-17 修复后复跑通过）
 - [x] `docs/ui-preview.png` 重新生成，布局与 `main/ui.c` 对应
   - 本次修复后重新渲染与现有文件一致。
 - [x] 串口级已验证（见 `PROGRESS.md` 0.3/0.6/0.9/0.10/0.11/0.12）：开机链路、NVS 配置、WiFi/SNTP、

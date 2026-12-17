@@ -17,6 +17,7 @@ func main() {
 	flagPort := flag.String("port", "", "串口设备（留空自动枚举 Espressif USB 串口，Windows 例：COM3）")
 	flag.Parse()
 
+	initConsole()
 	log.SetFlags(log.LstdFlags)
 	log.SetOutput(os.Stdout)
 
